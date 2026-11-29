@@ -25,7 +25,7 @@ npm run pre-pr  # deploy + lint — run before opening a PR
 3. **The parser never throws** on malformed input: bad entries are skipped, unparseable dates leave `addedAt` null.
 4. **Draft collapse** (`collapseDrafts` in parser.ts): the clippings file journals every on-device highlight-resize/note-edit as a new entry with overlapping location ranges; same-book/same-type overlapping ranges collapse to the latest draft. Verified against real hardware — don't "simplify" it to exact-location matching (draft ranges differ: 238-238 vs 238-240).
 5. The BOM strip in parser.ts must stay written as the `﻿` escape — a literal BOM character in the source breaks grep/tooling.
-6. `manifest.json` `minAppVersion` is 1.4.0 because `Vault.createFolder` requires it (enforced by eslint-plugin-obsidianmd).
+6. `manifest.json` `minAppVersion` is 1.4.0 because `Vault.createFolder` is `@since 1.4.0`. Don't lower it on the strength of a clean lint: eslint-plugin-obsidianmd 0.6.0 accepts our call on older versions, since the earlier `Promise<void>` signature is compatible when the result is unused.
 
 ## Releasing
 
