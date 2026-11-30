@@ -21,7 +21,13 @@ import {
 	SYNC_COMMAND_LABEL,
 } from './settings';
 import { parseClippings, groupByBook } from './parser';
-import { appendToNote, buildNewNote, sanitizeFilename } from './bookNoteWriter';
+import {
+	appendToNote,
+	buildNewNote,
+	hasParentSegment,
+	legacyFilename,
+	sanitizeFilename,
+} from './bookNoteWriter';
 import { coverUrlFromAsin, parseBookAsinsJson } from './coverUrl';
 import {
 	matchBookKeysToAsins,
@@ -141,6 +147,13 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 			return;
 		}
 
+		if (hasParentSegment(this.settings.targetFolder)) {
+			new Notice(
+				'Kindle sync cancelled: the book notes folder must not contain "..". Change it in settings.',
+			);
+			return;
+		}
+
 		const preSync = this.settings.preSyncCommand.trim();
 		if (preSync) {
 			// Consent gate: the command string lives in data.json, so never run
@@ -197,6 +210,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 		const bookAsins = await this.loadBookAsins(books.map((book) => book.key));
 		let newClippings = 0;
 		let touchedBooks = 0;
+		const failures: string[] = [];
 
 		for (const book of books) {
 			if (this.unloaded) return;
@@ -208,29 +222,44 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 
 			const fileName = sanitizeFilename(book.key);
 			if (!fileName) continue;
-			const filePath = normalizePath(
-				`${this.settings.targetFolder}/${fileName}.md`,
-			);
+			const pathFor = (name: string) =>
+				normalizePath(`${this.settings.targetFolder}/${name}.md`);
+			// A note made before names were capped keeps receiving appends.
+			const legacyPath = pathFor(legacyFilename(book.key));
+			const filePath =
+				this.app.vault.getAbstractFileByPath(legacyPath) instanceof TFile
+					? legacyPath
+					: pathFor(fileName);
 
 			const asin = bookAsins[book.key];
 			const coverUrl = asin ? coverUrlFromAsin(asin) : null;
-			const existing = this.app.vault.getAbstractFileByPath(filePath);
-			if (existing instanceof TFile) {
-				// Vault.process is atomic — a read+modify pair could clobber a
-				// write that lands in between (e.g. Obsidian Sync/iCloud).
-				await this.app.vault.process(existing, (content) =>
-					appendToNote(content, fresh),
+			// One book the vault rejects must not block the books after it. Its
+			// hashes stay unrecorded, so the next sync tries it again.
+			try {
+				const existing = this.app.vault.getAbstractFileByPath(filePath);
+				if (existing instanceof TFile) {
+					// Vault.process is atomic — a read+modify pair could clobber a
+					// write that lands in between (e.g. Obsidian Sync/iCloud).
+					await this.app.vault.process(existing, (content) =>
+						appendToNote(content, fresh),
+					);
+				} else if (existing) {
+					// A folder with this name — refuse rather than overwrite anything.
+					new Notice(`Skipping "${filePath}": a folder exists at that path.`);
+					continue;
+				} else {
+					await this.ensureFolder(this.settings.targetFolder);
+					await this.app.vault.create(
+						filePath,
+						buildNewNote({ ...book, coverUrl }, fresh),
+					);
+				}
+			} catch (error) {
+				console.error(`Kindle sync could not write "${filePath}"`, error);
+				failures.push(
+					`"${filePath}": ${error instanceof Error ? error.message : String(error)}`,
 				);
-			} else if (existing) {
-				// A folder with this name — refuse rather than overwrite anything.
-				new Notice(`Skipping "${filePath}": a folder exists at that path.`);
 				continue;
-			} else {
-				await this.ensureFolder(this.settings.targetFolder);
-				await this.app.vault.create(
-					filePath,
-					buildNewNote({ ...book, coverUrl }, fresh),
-				);
 			}
 
 			for (const clipping of fresh) {
@@ -243,10 +272,14 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 			touchedBooks++;
 		}
 
+		const added = `added ${newClippings} clipping${newClippings === 1 ? '' : 's'} across ${touchedBooks} book${touchedBooks === 1 ? '' : 's'}.`;
+		if (failures.length === 0) {
+			new Notice(`Kindle sync: ${newClippings === 0 ? 'nothing new.' : added}`);
+			return;
+		}
+		const failed = `Could not write ${failures.length} book${failures.length === 1 ? '' : 's'} — ${failures[0]}`;
 		new Notice(
-			newClippings === 0
-				? 'Kindle sync: nothing new.'
-				: `Kindle sync: added ${newClippings} clipping${newClippings === 1 ? '' : 's'} across ${touchedBooks} book${touchedBooks === 1 ? '' : 's'}.`,
+			`Kindle sync: ${newClippings === 0 ? '' : `${added} `}${failed}`,
 		);
 	}
 
