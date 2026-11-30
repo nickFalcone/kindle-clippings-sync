@@ -57,7 +57,27 @@ export function sanitizeFilename(name: string): string {
 // parser accepts JSON strings directly — so JSON.stringify is a valid (and
 // more correct, e.g. control chars) YAML string encoder here.
 function yamlString(value: string): string {
-	return JSON.stringify(value);
+	// "<" as \u003c parses to the same value but leaves no "<%" in the file.
+	return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+/**
+ * Clipping text comes from books and documents other people wrote. Escape only
+ * what Obsidian or a plugin would load or run: HTML and Templater tags, images
+ * and embeds, code (including Dataview queries), and %% comments. Links, tags
+ * and emphasis still work.
+ */
+function defuse(text: string): string {
+	return (
+		text
+			.replace(/\r\n?/g, '\n')
+			// First, so a backslash in the text cannot cancel an escape below.
+			.replace(/\\/g, '\\\\')
+			.replace(/`|!(?=\[)/g, '\\$&')
+			.replace(/~{3,}|%{2,}/g, (run) => run.replace(/./g, '\\$&'))
+			// An entity: a bare URL just before "<" would swallow a backslash.
+			.replace(/</g, '&lt;')
+	);
 }
 
 function renderFrontmatter(book: Book): string {
@@ -81,7 +101,7 @@ function locationLabel(clipping: Clipping): string {
 
 /** Render one clipping as a Markdown bullet. */
 export function renderClipping(clipping: Clipping): string {
-	const label = locationLabel(clipping);
+	const label = defuse(locationLabel(clipping));
 	const suffix = label ? ` (${label})` : '';
 	if (clipping.truncated) {
 		return `- ${TEMPLATE.truncatedLabel}${suffix}`;
@@ -91,7 +111,7 @@ export function renderClipping(clipping: Clipping): string {
 	}
 	// Multi-line (paragraph) highlights: indent continuation lines so the
 	// whole text stays inside one bullet.
-	const text = clipping.text.replace(/\n/g, '\n  ');
+	const text = defuse(clipping.text).replace(/\n/g, '\n  ');
 	return `- ${text}${suffix}`;
 }
 
