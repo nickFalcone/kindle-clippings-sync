@@ -1,3 +1,4 @@
+import { hashClipping } from './parser';
 import { Book, Clipping, ClippingType } from './types';
 
 /**
@@ -36,8 +37,42 @@ export const TEMPLATE = {
  */
 const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i;
 
-/** Strip characters illegal on macOS/Windows or special in Obsidian links. */
+/** Filesystems allow ~255 bytes; stay well under it, ".md" not included. */
+const MAX_NAME_BYTES = 200;
+
+/**
+ * The filename for a new note: legal characters, no control characters, and at
+ * most MAX_NAME_BYTES of UTF-8 (measured after the NFC step Obsidian applies).
+ */
 export function sanitizeFilename(name: string): string {
+	return capBytes(
+		legacyFilename(
+			// eslint-disable-next-line no-control-regex -- stripping them is the point
+			name.normalize('NFC').replace(/[\u0000-\u001f]/g, ' '),
+		),
+	);
+}
+
+/** Truncate on a character boundary; a hash keeps shared prefixes distinct. */
+function capBytes(name: string): string {
+	const encoder = new TextEncoder();
+	if (encoder.encode(name).length <= MAX_NAME_BYTES) return name;
+	const suffix = ` ${hashClipping(name, null, 'highlight', '')}`;
+	let room = MAX_NAME_BYTES - suffix.length;
+	let head = '';
+	for (const char of name) {
+		room -= encoder.encode(char).length;
+		if (room < 0) break;
+		head += char;
+	}
+	return head.trimEnd() + suffix;
+}
+
+/**
+ * Filename rules without the control-character and length limits. Notes created
+ * before those limits live under this name, so sync looks there first.
+ */
+export function legacyFilename(name: string): string {
 	const cleaned = name
 		.replace(/[\\/:*?"<>|#^[\]]/g, ' ')
 		.replace(/\s+/g, ' ')
@@ -51,6 +86,11 @@ export function sanitizeFilename(name: string): string {
 	return dotIndex === -1
 		? `${cleaned}_`
 		: `${cleaned.slice(0, dotIndex)}_${cleaned.slice(dotIndex)}`;
+}
+
+/** True when a folder setting has a ".." segment and so could climb out. */
+export function hasParentSegment(folder: string): boolean {
+	return folder.split(/[\\/]/).some((segment) => segment.trim() === '..');
 }
 
 // YAML double-quoted scalars are a JSON superset, and Obsidian's frontmatter
