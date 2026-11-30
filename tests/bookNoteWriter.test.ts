@@ -101,6 +101,65 @@ describe('renderClipping', () => {
 	});
 });
 
+describe('renderClipping — markup that can load or run', () => {
+	const body = (text: string) =>
+		renderClipping(makeClipping({ text, page: null, location: null })).slice(2);
+
+	it('writes < as an entity, so no HTML or Templater tag survives', () => {
+		expect(body('<iframe src=x> <% tp.run() %>')).toBe(
+			'&lt;iframe src=x> &lt;% tp.run() %>',
+		);
+		// A backslash would be swallowed by a preceding bare URL.
+		expect(body('http://a.example/<img src=y>')).toBe(
+			'http://a.example/&lt;img src=y>',
+		);
+	});
+
+	it('neutralises images and embeds but leaves links alone', () => {
+		expect(body('![a](http://e/p.png) ![[Private]]')).toBe(
+			'\\![a](http://e/p.png) \\![[Private]]',
+		);
+		expect(body('[[Note]] [site](http://e) wow!')).toBe(
+			'[[Note]] [site](http://e) wow!',
+		);
+	});
+
+	it('neutralises code fences, inline code and comments', () => {
+		expect(body('```dataviewjs')).toBe('\\`\\`\\`dataviewjs');
+		expect(body('`$= 1`')).toBe('\\`$= 1\\`');
+		expect(body('~~~js')).toBe('\\~\\~\\~js');
+		expect(body('%% hidden')).toBe('\\%\\% hidden');
+	});
+
+	it('cannot be undone by a backslash already in the text', () => {
+		expect(body('\\`x')).toBe('\\\\\\`x');
+		expect(body('\\![a](b)')).toBe('\\\\\\![a](b)');
+	});
+
+	it('leaves ordinary formatting as it was', () => {
+		const text = '**bold** _it_ #tag ~~gone~~ 50% > quoted';
+		expect(body(text)).toBe(text);
+	});
+
+	it('treats a lone carriage return as a line break', () => {
+		expect(body('one\rtwo\r\nthree')).toBe('one\n  two\n  three');
+	});
+
+	it('escapes the page and location label', () => {
+		expect(
+			renderClipping(makeClipping({ page: '<b>', location: '`1`' })),
+		).toContain('(Page &lt;b>, Location \\`1\\`)');
+	});
+
+	it('keeps < out of the raw frontmatter without changing its value', () => {
+		const title = 'A <% tp.run() %> Book';
+		const note = buildNewNote({ ...BOOK, title }, [makeClipping()]);
+		expect(note).not.toContain('<%');
+		const line = note.split('\n').find((l) => l.startsWith('title: '))!;
+		expect(JSON.parse(line.slice('title: '.length))).toBe(title);
+	});
+});
+
 describe('buildNewNote', () => {
 	it('produces frontmatter plus per-type sections', () => {
 		const note = buildNewNote(BOOK, [
