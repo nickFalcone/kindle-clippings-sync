@@ -1,6 +1,6 @@
 /*
- * mtp-pull — fetch one file by name from the first MTP device, in a single
- * MTP session.
+ * mtp-pull — fetch one file by name from the Kindle's documents folder, in a
+ * single MTP session. Only Amazon (VID 0x1949) devices are opened.
  *
  * Kindles (firmware 5.16.2+) expose storage over MTP only, and tolerate a
  * limited number of MTP sessions per USB connection — libmtp's stock CLI
@@ -180,8 +180,30 @@ static int reset_kindle_usb(void) {
 	return resets;
 }
 
+/* First Amazon MTP device; other vendors' devices are never opened. */
+static LIBMTP_mtpdevice_t *open_first_kindle(void) {
+	LIBMTP_raw_device_t *raw = NULL;
+	int n = 0;
+	if (LIBMTP_Detect_Raw_Devices(&raw, &n) != LIBMTP_ERROR_NONE) return NULL;
+	LIBMTP_mtpdevice_t *device = NULL;
+	for (int i = 0; i < n && !device; i++) {
+		if (raw[i].device_entry.vendor_id != AMAZON_VID) continue;
+		device = LIBMTP_Open_Raw_Device(&raw[i]);
+	}
+	LIBMTP_FreeMemory(raw);
+	return device;
+}
+
+/* Is folder_id the "documents" folder at the top level of the device? */
+static int is_documents_folder(const LIBMTP_folder_t *top, uint32_t folder_id) {
+	for (const LIBMTP_folder_t *d = top; d; d = d->sibling) {
+		if (d->folder_id == folder_id && d->name && strcmp(d->name, "documents") == 0) return 1;
+	}
+	return 0;
+}
+
 static LIBMTP_mtpdevice_t *open_device_with_reset(void) {
-	LIBMTP_mtpdevice_t *device = LIBMTP_Get_First_Device();
+	LIBMTP_mtpdevice_t *device = open_first_kindle();
 	if (device) return device;
 	fprintf(stderr, "no MTP session available — resetting the Kindle's USB connection...\n");
 	if (reset_kindle_usb() == 0) {
@@ -190,7 +212,7 @@ static LIBMTP_mtpdevice_t *open_device_with_reset(void) {
 	}
 	for (int attempt = 0; attempt < 5; attempt++) {
 		sleep(3);
-		device = LIBMTP_Get_First_Device();
+		device = open_first_kindle();
 		if (device) return device;
 	}
 	return NULL;
@@ -234,8 +256,11 @@ int main(int argc, char **argv) {
 		}
 	}
 	int found = 0;
+	/* The file listing omits folders, so look them up separately (same session). */
+	LIBMTP_folder_t *folders = files ? LIBMTP_Get_Folder_List(device) : NULL;
 	for (LIBMTP_file_t *f = files; f; f = f->next) {
-		if (f->filename && strcmp(f->filename, wanted) == 0) {
+		if (f->filename && strcmp(f->filename, wanted) == 0 &&
+		    is_documents_folder(folders, f->parent_id)) {
 			found = 1;
 			if (LIBMTP_Get_File_To_File(device, f->item_id, dest, NULL, NULL) == 0) {
 				rc = 0;
@@ -247,8 +272,9 @@ int main(int argc, char **argv) {
 		}
 	}
 	if (files && !found) {
-		fprintf(stderr, "'%s' not found on device\n", wanted);
+		fprintf(stderr, "'%s' not found in the device's documents folder\n", wanted);
 	}
+	LIBMTP_destroy_folder_t(folders);
 
 	LIBMTP_file_t *f = files;
 	while (f) {
