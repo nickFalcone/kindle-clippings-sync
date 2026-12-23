@@ -35,7 +35,7 @@ npm run build   # type-check + esbuild bundle → main.js
 npm run lint    # eslint with eslint-plugin-obsidianmd
 ```
 
-Requires Node ≥ 22 (CI tests 22.x and 24.x). To try your build in Obsidian, copy `main.js` + `manifest.json` into `<vault>/.obsidian/plugins/kindle-clippings-sync/` and reload Obsidian.
+Requires Node ≥ 22 (CI tests 24.x). To try your build in Obsidian, copy `main.js` + `manifest.json` into `<vault>/.obsidian/plugins/kindle-clippings-sync/` and reload Obsidian.
 
 `main` only accepts pull requests (enforced by a repo ruleset), so work on a branch and open a PR. CI runs build, tests, and lint on every PR.
 
