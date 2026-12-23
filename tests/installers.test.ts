@@ -214,7 +214,6 @@ try {
 		[IO.File]::WriteAllText("$clone\\install-windows.ps1", $source)
 		[IO.File]::WriteAllText("$clone\\kindle-sync.ps1", "clone\`nfile\`n")
 		[IO.File]::WriteAllText("$clone\\kindle-sync.cmd", "clone\`nfile\`n")
-		Set-ExecutionPolicy -Scope Process Bypass -Force
 		$output = & "$clone\\install-windows.ps1" 6>&1 | Out-String
 	} else {
 		$output = $source | Invoke-Expression 6>&1 | Out-String
@@ -231,7 +230,7 @@ Remove-Item -Recurse -Force $root
 			return new Promise((resolve, reject) => {
 				execFile(
 					'powershell.exe',
-					['-NoProfile', '-EncodedCommand', encoded],
+					['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
 					{ encoding: 'utf8' },
 					(_error, stdout, stderr) => {
 						const line = stdout.split(/\r?\n/).find((l) => l.startsWith('RESULT:'));
