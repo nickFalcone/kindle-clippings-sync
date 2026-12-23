@@ -79,42 +79,66 @@ cp main.js manifest.json styles.css "/path/to/your/vault/.obsidian/plugins/kindl
 
 ### Step 2 (macOS, modern Kindle) — one-time USB helper setup
 
-Kindles on recent firmware don't show up in Finder at all (see "MTP Kindles on macOS" below for why). This one-time setup installs a small helper that fetches the highlights file over USB. Open the **Terminal** app and paste these blocks one at a time:
+Kindles on recent firmware don't show up in Finder at all (see "MTP Kindles on macOS" below for why). This one-time setup installs a small helper that fetches the highlights file over USB. It needs [Homebrew](https://brew.sh), the standard Mac package manager; install that first if you don't have it.
+
+Open the **Terminal** app and paste this ([read the script first](scripts/install-macos.sh) if you like):
 
 ```bash
-# Install Homebrew, the standard Mac package manager (skip if you already have it)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/nickFalcone/kindle-clippings-sync/main/scripts/install-macos.sh)"
 ```
 
+It installs `libmtp` with Homebrew, then builds `mtp-pull` and puts it and `kindle-sync` in Homebrew's `bin` folder. Run it again at any time to update the helper.
+
+<details>
+<summary>Or install it by hand</summary>
+
+Install [Homebrew](https://brew.sh), then:
+
 ```bash
-# Install the USB library, then download and build the helper
 brew install libmtp
 git clone https://github.com/nickFalcone/kindle-clippings-sync.git ~/kindle-clippings-sync
-cc -o /opt/homebrew/bin/mtp-pull ~/kindle-clippings-sync/scripts/mtp-pull.c \
-  -I/opt/homebrew/include -I/opt/homebrew/include/libusb-1.0 -L/opt/homebrew/lib -lmtp -lusb-1.0
-ln -sf ~/kindle-clippings-sync/scripts/kindle-sync.sh /opt/homebrew/bin/kindle-sync
+cc -o "$(brew --prefix)/bin/mtp-pull" ~/kindle-clippings-sync/scripts/mtp-pull.c \
+  -I"$(brew --prefix)/include" -I"$(brew --prefix)/include/libusb-1.0" -L"$(brew --prefix)/lib" -lmtp -lusb-1.0
+ln -sf ~/kindle-clippings-sync/scripts/kindle-sync.sh "$(brew --prefix)/bin/kindle-sync"
 ```
 
 (If you already cloned the repo in Step 1, reuse that folder instead of cloning again.)
+
+</details>
 
 ### Step 2 (Windows) — one-time USB helper setup
 
 Windows can see an MTP Kindle under This PC, but the file is not on a drive letter, so the plugin cannot browse to it directly. A small helper copies `My Clippings.txt` to `%USERPROFILE%\Kindle\` before each sync. WSL is not required to *use* the plugin; it is only an optional way to copy the helper if you develop from WSL (see [LOCAL-DEV.md](LOCAL-DEV.md)).
 
-From PowerShell, in the repo:
+Open **PowerShell** and paste this ([read the script first](scripts/install-windows.ps1) if you like):
+
+```powershell
+irm https://raw.githubusercontent.com/nickFalcone/kindle-clippings-sync/main/scripts/install-windows.ps1 | iex
+```
+
+It puts `kindle-sync.ps1` and `kindle-sync.cmd` in `%USERPROFILE%\Kindle`. Run it again at any time to update the helper.
+
+<details>
+<summary>Or install it by hand</summary>
+
+Clone or download this repository, then from PowerShell in its folder:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-windows.ps1
 ```
 
+</details>
+
 ### Step 3 — point the plugin at your highlights
 
-In Obsidian → Settings → Kindle Clippings Sync. Path and pre-sync command are per OS; fill in the row for the machine you are on. The first time you open settings on a new OS they will look empty even if the other machine is already configured — that is expected.
+In Obsidian → Settings → Kindle Clippings Sync, click **Use standard helper**. It fills in the path and pre-sync command for the helper you just installed, leaving any field that already has a value, and you still approve the command on the first sync. Then choose your book notes folder.
+
+To enter them yourself, use the column for the machine you are on; path and pre-sync command are per OS. The first time you open settings on a new OS they will look empty even if the other machine is already configured — that is expected.
 
 | Setting | macOS | Windows |
 | --- | --- | --- |
 | Path to `My Clippings.txt` | `~/Kindle/My Clippings.txt` | `%USERPROFILE%\Kindle\My Clippings.txt` |
-| Pre-sync command | `/opt/homebrew/bin/kindle-sync` | `"%USERPROFILE%\Kindle\kindle-sync.cmd"` |
+| Pre-sync command | `/opt/homebrew/bin/kindle-sync` (Intel: `/usr/local/bin/kindle-sync`) | `"%USERPROFILE%\Kindle\kindle-sync.cmd"` |
 | Book notes folder | Wherever you want the book notes, e.g. `Reference/Books` (shared) | same |
 
 Older Kindles that appear as a drive letter: browse to `documents/My Clippings.txt` on the device and leave pre-sync empty. Linux: copy `My Clippings.txt` to a local path yourself and leave pre-sync empty; no helper is shipped yet.
@@ -125,6 +149,7 @@ Now plug in your Kindle and click the book icon — see "Daily use" above.
 
 | Setting | Default | Notes |
 | --- | --- | --- |
+| USB helper | — | "Use standard helper" button: fills the clippings path and pre-sync command if they are empty and the helper from Step 2 is installed. Not shown on Linux. |
 | Path to `My Clippings.txt` | — | Text field + Browse button. **Per OS** — a Mac path is not used on Windows and vice versa. |
 | Book notes folder | `Reference/Books` | Created if missing. Shared across machines. |
 | Include notes | on | Your own Kindle annotations. Shared. |
@@ -137,12 +162,12 @@ The note template (headings, bullet format) lives in one place in code: `TEMPLAT
 
 ### Security & privacy disclosures
 
-- **No network requests.** The plugin and the optional macOS/Windows helper scripts never talk to any server; the plugin has no runtime dependencies and no telemetry.
+- **No network requests.** The plugin and the optional macOS/Windows sync helpers (`kindle-sync`, `mtp-pull`) never talk to any server; the plugin has no runtime dependencies and no telemetry. The Step 2 installers are separate: you run them yourself in a terminal, and they download the helper's source files from this repository on GitHub (the macOS one also runs `brew install libmtp`).
 - **Cover art URLs.** When an ASIN is known (from `device-asins.raw.json` beside the clippings file, or from the optional Book ASINs file), newly created notes include an absolute `m.media-amazon.com` image URL. The plugin writes the URL only — it does not fetch the image. Obsidian loads the image when you view the note. Existing notes are never updated; sideloaded books without a device ASIN are omitted silently.
 - **Reads files outside your vault:** the `My Clippings.txt` path you configure, and optionally `device-asins.raw.json` in the same folder (or a manual Book ASINs file). This is why the plugin is desktop-only.
 - **The Browse button uses Electron's native file dialog** (probed defensively; if unavailable, you type the path instead).
-- **The plugin never installs, downloads, or updates anything.** The Homebrew/`mtp-pull` setup (macOS) and `install-windows.ps1` (Windows) in Step 2 are one-time manual installs you run yourself; the plugin only ever runs the pre-sync command you configure, and only when you trigger a sync.
-- **The optional pre-sync command executes a shell command you wrote yourself**, gated as described below.
+- **The plugin never installs, downloads, or updates anything.** `install-macos.sh` and `install-windows.ps1` in Step 2 are one-time installs you run yourself, outside Obsidian. The "Use standard helper" button only checks whether the helper file exists and fills in settings; the plugin only ever runs the pre-sync command you configure, and only when you trigger a sync.
+- **The optional pre-sync command executes a shell command that you entered or filled in with that button**, gated as described below.
 
 ### Security: why a shell-command setting exists, and how it's gated
 
@@ -181,7 +206,7 @@ The parser (`src/parser.ts`, pure function, fully unit-tested) bakes in these ob
 Newer Kindle firmware replaced USB Mass Storage with MTP, which macOS cannot mount — the device never appears in Finder. Two helpers in `scripts/` bridge this:
 
 - `mtp-pull.c` — small C tool (libusb + libmtp) that looks up and fetches one file by name in a **single MTP session**, with a USB device reset fallback. The stock libmtp CLIs need two sessions (list, then fetch), which Kindles intermittently refuse — and `mtp-getfile` exits 0 even on failure. Build: see the comment in the file.
-- `kindle-sync.sh` — quits OpenMTP if running, pulls `My Clippings.txt` to a local path (atomic write, never clobbers the previous copy on failure), and writes `device-asins.raw.json` beside it (ASINs scraped from book/sidecar folder names in the same MTP session). Set it as the plugin's **Pre-sync command** (full path, e.g. `/opt/homebrew/bin/kindle-sync`); Obsidian runs the sync after the pull. Env override: `KINDLE_CLIPPINGS_DEST` for where the file lands (default `~/Kindle/My Clippings.txt`); `KINDLE_DEVICE_ASINS_DEST` for the sidecar list (default `device-asins.raw.json` in the same folder). Rebuild `mtp-pull` after updating `scripts/mtp-pull.c` — see the build comment in that file.
+- `kindle-sync.sh` — quits OpenMTP if running, pulls `My Clippings.txt` to a local path (atomic write, never clobbers the previous copy on failure), and writes `device-asins.raw.json` beside it (ASINs scraped from book/sidecar folder names in the same MTP session). Set it as the plugin's **Pre-sync command** (full path, e.g. `/opt/homebrew/bin/kindle-sync`); Obsidian runs the sync after the pull. Env override: `KINDLE_CLIPPINGS_DEST` for where the file lands (default `~/Kindle/My Clippings.txt`); `KINDLE_DEVICE_ASINS_DEST` for the sidecar list (default `device-asins.raw.json` in the same folder). To update the helper, run `scripts/install-macos.sh` again; it leaves a symlinked `kindle-sync` alone.
 
 **Hardware quirk (observed on a Paperwhite Signature Edition):** the Kindle drops off the USB bus entirely a short while after being plugged in — after that, nothing can reach it until you replug. Run the sync soon after connecting the device. If you get "no MTP device found", replug and retry.
 
@@ -191,7 +216,7 @@ Windows shows the Kindle under This PC as a portable device, not as a drive lett
 
 The helper reads only from devices whose USB vendor ID is Amazon's (`1949`). USB sticks, phones, folders and network locations are ignored even if they are named "Kindle" or hold a `My Clippings.txt`; an ignored drive that holds the file is named on stderr. If two Amazon devices are connected, the one holding the file is used. Limitation: hardware that deliberately fakes Amazon's vendor ID is still accepted.
 
-One-time install: `scripts/install-windows.ps1` (run it again after updating `scripts/kindle-sync.ps1`). Set the plugin's pre-sync command to `"%USERPROFILE%\Kindle\kindle-sync.cmd"`. (From WSL, `scripts/install-windows.sh` copies the same files into your Windows home directory; Obsidian still has to be the Windows app.)
+One-time install: `scripts/install-windows.ps1` (run it again to update the helper). Set the plugin's pre-sync command to `"%USERPROFILE%\Kindle\kindle-sync.cmd"`. (From WSL, `scripts/install-windows.sh` copies the same files into your Windows home directory; Obsidian still has to be the Windows app.)
 
 The same USB drop-off quirk applies; plug in and sync promptly. Field-verified (2026-08-16) on the same Paperwhite Signature Edition: pull + delta append, existing notes left intact.
 

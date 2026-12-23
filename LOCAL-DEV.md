@@ -129,6 +129,20 @@ Shared iCloud `data.json` now stores those paths under `settings.platforms.win32
 3. USB stick holding `documents\My Clippings.txt`, no Kindle: `ignoring <drive>` and `no Kindle found`.
 4. The same stick plus the Kindle: `ignoring <drive>`, then the Kindle's file is copied.
 
+### Testing the installers from a branch
+
+Push the branch, then set `KINDLE_SYNC_REF` and use the branch in the URL too:
+
+```bash
+export KINDLE_SYNC_REF=my-branch
+/bin/bash -c "$(curl -fsSL "https://raw.githubusercontent.com/nickFalcone/kindle-clippings-sync/$KINDLE_SYNC_REF/scripts/install-macos.sh")"
+```
+
+```powershell
+$env:KINDLE_SYNC_REF = 'my-branch'
+irm "https://raw.githubusercontent.com/nickFalcone/kindle-clippings-sync/$env:KINDLE_SYNC_REF/scripts/install-windows.ps1" | iex
+```
+
 ## Pre-sync command setting
 
 Recommended value in plugin settings on macOS:
