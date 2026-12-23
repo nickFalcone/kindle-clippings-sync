@@ -31,6 +31,7 @@ A free, local alternative to paid highlight-sync services for the "physical Kind
   ```
 
 - Re-syncs are **append-only**: the plugin tracks what it has already written (hash set in its own `data.json`), and only appends genuinely new clippings under the right heading. It never rewrites, deletes, or reconciles existing note content — your manual edits, deletions, and commentary are always preserved.
+- Clipping text can't load or run anything in your vault: `<`, images and embeds (`![`), backticks, `~~~` fences, `%%` comments and backslashes are escaped, so they display as typed. Links, `#tags` and emphasis still work. This also applies to your own Kindle notes. Dataview inline fields (`key:: value`) are not neutralised.
 
 Trigger a sync via the command palette ("Sync Kindle highlights"), the ribbon book icon, or the "Sync now" button in settings.
 
