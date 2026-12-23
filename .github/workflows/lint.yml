@@ -1,13 +1,22 @@
 name: Node.js build
 
 on:
+    # Only main: a branch with an open PR is covered by pull_request, and
+    # triggering on both would run the whole matrix twice per commit.
     push:
-        branches: ['**']
+        branches: [main]
     pull_request:
         branches: ['**']
 
 permissions:
     contents: read
+
+# A new commit on a PR cancels that PR's older run. Runs on main get a group
+# of their own (run_id), because runs sharing a group can be cancelled while
+# queued even when cancel-in-progress is false.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: true
 
 jobs:
     build:
