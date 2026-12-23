@@ -7,6 +7,9 @@ import { Book, Clipping, ClippingType } from './types';
 
 const ENTRY_SEPARATOR = /^==========\s*$/m;
 
+/** Shortest shared run of text that marks two highlights as drafts. */
+const MIN_SHARED_CHARS = 10;
+
 const CLIPPING_LIMIT_RE =
 	/<You have reached the clipping limit for this item>/i;
 
@@ -263,21 +266,25 @@ function comparableText(text: string): string {
 }
 
 /**
- * One contains the other, or they overlap end to start (both handles moved).
+ * The newer text contains the older (the highlight grew), the older contains
+ * the newer (it shrank), or they overlap end to start (both handles moved).
+ * A short newer highlight inside an older one is more likely a separate
+ * highlight of a single word than a shrink, so only the growing case has no
+ * minimum length: drafts caught mid-drag can be one word.
  * Takes comparableText() output.
  */
-function sharesText(x: string, y: string): boolean {
+function sharesText(newer: string, older: string): boolean {
 	return (
-		x.includes(y) ||
-		y.includes(x) ||
-		overlapsEnd(x, y) ||
-		overlapsEnd(y, x)
+		newer.includes(older) ||
+		(newer.length >= MIN_SHARED_CHARS && older.includes(newer)) ||
+		overlapsEnd(newer, older) ||
+		overlapsEnd(older, newer)
 	);
 }
 
-/** At least 10 characters at the end of `head` are the start of `tail`. */
+/** The end of `head` is the start of `tail`, for MIN_SHARED_CHARS or more. */
 function overlapsEnd(head: string, tail: string): boolean {
-	for (let n = Math.min(head.length, tail.length); n >= 10; n--) {
+	for (let n = Math.min(head.length, tail.length); n >= MIN_SHARED_CHARS; n--) {
 		if (head.endsWith(tail.slice(0, n))) return true;
 	}
 	return false;

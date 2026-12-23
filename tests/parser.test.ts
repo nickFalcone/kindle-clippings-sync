@@ -348,6 +348,21 @@ describe('parseClippings — neighbouring highlights are not drafts', () => {
 		expect(texts(raw)).toEqual(['three four five six seven']);
 	});
 
+	it('keeps an older highlight that contains a newer short one', () => {
+		const raw =
+			at('132-136', 0, 'The nature of Love is patient.') +
+			at('136-136', 1, 'Love');
+		expect(texts(raw)).toEqual(['The nature of Love is patient.', 'Love']);
+	});
+
+	it('needs 10 characters before a newer highlight replaces one containing it', () => {
+		const older = at('10-12', 0, 'abcdefghijklmnop');
+		expect(texts(older + at('10-11', 1, 'abcdefghi'))).toHaveLength(2);
+		expect(texts(older + at('10-11', 1, 'abcdefghij'))).toEqual([
+			'abcdefghij',
+		]);
+	});
+
 	it('ignores whitespace differences between drafts', () => {
 		const raw =
 			at('132-136', 0, 'one two', '', 'three') +
