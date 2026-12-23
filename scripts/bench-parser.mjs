@@ -41,9 +41,10 @@ function words(rand, length) {
 
 /**
  * `spacing` is the location gap between highlights in a book; at 1 with a
- * `span` of 40, each overlaps about 80 others.
+ * `span` of 40, each overlaps about 80 others. Each highlight is written
+ * `drafts` times with growing text, and only the last should be kept.
  */
-function generate({ count, books, chars, spacing, span, stubs = 0 }) {
+function generate({ count, books, chars, spacing, span, stubs = 0, drafts = 1 }) {
 	const rand = random(count + chars);
 	const entries = [];
 	for (let i = 0; i < count; i++) {
@@ -55,12 +56,15 @@ function generate({ count, books, chars, spacing, span, stubs = 0 }) {
 			rand(100) < stubs
 				? '<You have reached the clipping limit for this item>'
 				: words(rand, chars);
-		entries.push(
-			`Book ${i % books} (Some Author)\r\n` +
-				`- Your Highlight on page ${start} | location ${start}-${start + span} | ` +
-				`Added on Saturday, ${1 + (Math.floor(i / 86400) % 28)} March 2016 ${hours}:${minutes}:${seconds}\r\n` +
-				`\r\n${text}\r\n==========\r\n`,
-		);
+		for (let draft = 1; draft <= drafts; draft++) {
+			const body = text.slice(0, Math.ceil((text.length * draft) / drafts));
+			entries.push(
+				`Book ${i % books} (Some Author)\r\n` +
+					`- Your Highlight on page ${start} | location ${start}-${start + span} | ` +
+					`Added on Saturday, ${1 + (Math.floor(i / 86400) % 28)} March 2016 ${hours}:${minutes}:${seconds}\r\n` +
+					`\r\n${body}\r\n==========\r\n`,
+			);
+		}
 	}
 	return entries.join('');
 }
@@ -72,6 +76,7 @@ const cases = {
 	'typical, 20,000': { ...typical, count: 20000 },
 	'one book, 5,000': { ...typical, count: 5000, books: 1 },
 	'half stubs, 5,000': { ...typical, count: 5000, stubs: 50 },
+	'three drafts, 5,000': { ...typical, count: 5000, drafts: 3 },
 	'heavy overlap, 5,000': { ...typical, count: 5000, spacing: 1, span: 40 },
 	'long paragraphs, 1,000': {
 		count: 1000,
@@ -82,8 +87,21 @@ const cases = {
 	},
 };
 
-for (const [name, options] of Object.entries(cases)) {
-	if (!name.includes(only)) continue;
+const selected = Object.entries(cases).filter(([name]) => name.includes(only));
+if (selected.length === 0) {
+	console.error(
+		`No case matches "${only}". Cases:\n  ${Object.keys(cases).join('\n  ')}`,
+	);
+	process.exit(1);
+}
+
+function medianOf(times) {
+	const sorted = [...times].sort((a, b) => a - b);
+	const mid = Math.floor(sorted.length / 2);
+	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+for (const [name, options] of selected) {
 	const raw = generate(options);
 	const times = [];
 	let kept = 0;
@@ -95,8 +113,7 @@ for (const [name, options] of Object.entries(cases)) {
 		times.push(elapsed);
 		spent += elapsed;
 	}
-	const median = times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
 	console.log(
-		`${name.padEnd(24)} ${median.toFixed(1).padStart(9)} ms   ${kept} kept`,
+		`${name.padEnd(24)} ${medianOf(times).toFixed(1).padStart(9)} ms   ${kept} kept`,
 	);
 }
