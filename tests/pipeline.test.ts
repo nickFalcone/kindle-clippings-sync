@@ -150,4 +150,35 @@ Fresh new highlight.
 		expect(result.match(/It was a pleasure to burn/g)).toHaveLength(1);
 		expect(result.match(/Fresh new highlight/g)).toHaveLength(1);
 	});
+
+	it('appends a highlight recovered from the old location-only rule exactly once', () => {
+		const older = `Book (A B)
+- Your Highlight at location 132-136 | Added on Saturday, 26 March 2016 14:59:39
+
+First sentence.
+==========
+`;
+		const newer = `Book (A B)
+- Your Highlight at location 136-140 | Added on Saturday, 26 March 2016 15:10:39
+
+Second, unrelated.
+==========
+`;
+		const vault = new Map<string, string>();
+		const state = new SyncStateStore();
+		// The old rule kept only the newer of the two, so this is what an
+		// existing user has on disk and in data.json.
+		sync(newer, vault, state);
+		const file = 'Book (A B).md';
+		const before = vault.get(file)!;
+
+		sync(older + newer, vault, state);
+		const after = vault.get(file)!;
+		expect(after.startsWith(before.trimEnd())).toBe(true);
+		expect(after.match(/First sentence\./g)).toHaveLength(1);
+		expect(after.match(/Second, unrelated\./g)).toHaveLength(1);
+
+		sync(older + newer, vault, state);
+		expect(vault.get(file)).toBe(after);
+	});
 });

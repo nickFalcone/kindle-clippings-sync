@@ -18,8 +18,8 @@ const CLIPPING_LIMIT_RE =
  * new timestamp and slightly different location range — the old drafts stay
  * in the file forever. Hash-level dedupe alone therefore keeps every draft,
  * because each has different text. collapseDrafts() below handles this by
- * collapsing same-book/same-type entries with overlapping location ranges
- * down to the latest draft. Note the remaining limitation: a draft that was
+ * dropping superseded drafts: overlapping location ranges, and for highlights
+ * related text too. Note the remaining limitation: a draft that was
  * already synced before the edit stays in the note (output is append-only;
  * prior lines are never rewritten).
  */
@@ -179,12 +179,85 @@ function locationRange(location: string | null): [number, number] | null {
  * Collapse edit drafts: adjusting a highlight's boundaries (or editing a
  * note) on-device appends a NEW entry with an overlapping location range —
  * the clippings file is a journal of every intermediate state, while the
- * device (and Amazon's cloud notebook) show only the final one. Cluster
- * same-book/same-type entries whose location ranges overlap and keep the
- * latest draft per cluster (by timestamp, falling back to file order).
+ * device (and Amazon's cloud notebook) show only the final one.
+ *
+ * Locations are coarse, so separate highlights often share a boundary
+ * location. For highlights with text, overlap alone is therefore not enough:
+ * going newest to oldest (by timestamp, falling back to file order), an entry
+ * is dropped only if an already-kept entry in the same book overlaps it AND
+ * has related text. Comparing against kept entries only stops chaining.
+ *
+ * Everything else (notes, bookmarks, clipping-limit stubs, empty highlights)
+ * has no text to compare, or text an edit may rewrite entirely, so it is
+ * clustered by location alone. None of it can drop a highlight with text, but
+ * a newer highlight with text does replace a stub or empty highlight.
  * Entries without a numeric location pass through untouched.
  */
 export function collapseDrafts(clippings: Clipping[]): Clipping[] {
+	const hasText = (c: Clipping) =>
+		c.type === 'highlight' && !c.truncated && c.text !== '';
+	const order = new Map(clippings.map((c, i) => [c, i]));
+	const at = (clipping: Clipping) => ({ clipping, index: order.get(clipping)! });
+
+	const kept: Clipping[] = [];
+	const newestFirst = clippings
+		.filter(hasText)
+		.sort((a, b) => (isLaterDraft(at(a), at(b)) ? -1 : 1));
+	for (const c of newestFirst) {
+		const superseded = kept.some(
+			(n) =>
+				n.bookKey === c.bookKey &&
+				locationsOverlap(n, c) &&
+				sharesText(n.text, c.text),
+		);
+		if (!superseded) kept.push(c);
+	}
+
+	const rest = collapseByLocation(
+		clippings.filter((c) => !hasText(c)),
+	).filter(
+		(c) =>
+			c.type !== 'highlight' ||
+			!kept.some(
+				(n) =>
+					n.bookKey === c.bookKey &&
+					locationsOverlap(n, c) &&
+					isLaterDraft(at(n), at(c)),
+			),
+	);
+
+	// Preserve original file order in the output.
+	return [...kept, ...rest].sort((a, b) => order.get(a)! - order.get(b)!);
+}
+
+function locationsOverlap(x: Clipping, y: Clipping): boolean {
+	const a = locationRange(x.location);
+	const b = locationRange(y.location);
+	return !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
+}
+
+/** One contains the other, or they overlap end to start (both handles moved). */
+function sharesText(a: string, b: string): boolean {
+	const x = a.replace(/\s+/g, ' ').trim();
+	const y = b.replace(/\s+/g, ' ').trim();
+	return (
+		x.includes(y) ||
+		y.includes(x) ||
+		overlapsEnd(x, y) ||
+		overlapsEnd(y, x)
+	);
+}
+
+/** At least 10 characters at the end of `head` are the start of `tail`. */
+function overlapsEnd(head: string, tail: string): boolean {
+	for (let n = Math.min(head.length, tail.length); n >= 10; n--) {
+		if (head.endsWith(tail.slice(0, n))) return true;
+	}
+	return false;
+}
+
+/** Keep the latest entry of each same-book/same-type overlapping cluster. */
+function collapseByLocation(clippings: Clipping[]): Clipping[] {
 	type Entry = { clipping: Clipping; range: [number, number]; index: number };
 	const groups = new Map<string, Entry[]>();
 	const passthrough: { clipping: Clipping; index: number }[] = [];
