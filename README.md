@@ -47,7 +47,7 @@ Four differences, each a consequence of the design goals above rather than a fea
 
 1. Plug the Kindle in with a USB cable. If the Kindle shows a "connect to computer" prompt, tap to accept it.
 2. **Right away**, click the book icon in Obsidian's left sidebar (Kindles quietly disconnect themselves a minute or so after being plugged in — if you waited too long, unplug, replug, and click again).
-3. A notification tells you what happened: "added N clippings across M books", or "nothing new". That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
+3. A notification tells you what happened: "added N clippings across M books", or "nothing new". If a book's note can't be written, it says which, syncs the other books, and retries that one next time. That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
 
 ## Setup
 
@@ -166,7 +166,7 @@ The parser (`src/parser.ts`, pure function, fully unit-tested) bakes in these ob
 
 - Entries are separated by `==========`. Entry = book line, metadata line, blank line, optional body.
 - Three entry types: `Your Highlight`, `Your Note`, `Your Bookmark` (bookmarks have no body).
-- **Book identity is the exact first line** (e.g. `Fahrenheit 451 (Ray Bradbury)`), sanitized for the filename. No fuzzy title matching — the exact string is the v1 grouping contract.
+- **Book identity is the exact first line** (e.g. `Fahrenheit 451 (Ray Bradbury)`), sanitized for the filename (names over 200 bytes are shortened and given a short hash). No fuzzy title matching — the exact string is the v1 grouping contract.
 - The last parenthetical on the book line is the author string; it's normalized to a list by splitting on `;`, `&`, and `and`, flipping a single `Last, First` comma.
 - Page (`on page 92`) is optional; many ebooks only have `at location 1406-1407`. Location may be a range or a single number and is stored as written.
 - Two date formats are recognized: `26 March 2016 14:59:39` (international) and `December 30, 2015 7:31:41 PM` (US). Anything else fails soft — `addedAt` is null. The parser never throws on malformed entries; it skips them.

@@ -76,6 +76,63 @@ beforeEach(() => {
 });
 
 describe('main.ts sync loop', () => {
+	it('skips a book the vault rejects, syncs the rest, and retries it later', async () => {
+		const { app, plugin } = await setup();
+		const create = app.vault.create.bind(app.vault);
+		const spy = vi
+			.spyOn(app.vault, 'create')
+			.mockImplementation(async (path, data) => {
+				if (path === FAHRENHEIT) throw new Error('ENAMETOOLONG');
+				return create(path, data);
+			});
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		await plugin.syncClippings();
+
+		expect([...app.vault.files.keys()]).toEqual([KAHNEMAN]);
+		expect(notices.at(-1)).toBe(
+			`Kindle sync: added 1 clipping across 1 book. Could not write 1 book — "${FAHRENHEIT}": ENAMETOOLONG`,
+		);
+
+		await plugin.syncClippings();
+		expect(notices.at(-1)).toBe(
+			`Kindle sync: Could not write 1 book — "${FAHRENHEIT}": ENAMETOOLONG`,
+		);
+
+		spy.mockRestore();
+		await plugin.syncClippings();
+		expect(app.vault.files.get(FAHRENHEIT)).toContain('It was a pleasure to burn.');
+	});
+
+	it('keeps appending to a note created under the full-length name', async () => {
+		const title = `${'Long '.repeat(45)}(Author)`;
+		const path = `Reference/Books/${title}.md`;
+		const { app, plugin } = await setup(`${title}
+- Your Highlight at location 1-2 | Added on Saturday, 26 March 2016 16:01:50
+
+Kept together.
+==========
+`);
+		app.vault.folders.add('Reference/Books');
+		app.vault.files.set(path, '## Highlights\n');
+
+		await plugin.syncClippings();
+
+		expect([...app.vault.files.keys()]).toEqual([path]);
+		expect(app.vault.files.get(path)).toContain('- Kept together.');
+	});
+
+	it('refuses a target folder that climbs out with ..', async () => {
+		const { app, plugin } = await setup();
+		plugin.settings.targetFolder = 'Books/../../outside';
+
+		await plugin.syncClippings();
+
+		expect(app.vault.calls).toEqual([]);
+		expect(readFile).not.toHaveBeenCalled();
+		expect(notices.at(-1)).toContain('".."');
+	});
+
 	it('creates one note per book in the configured folder', async () => {
 		const { app, plugin } = await setup();
 		await plugin.syncClippings();

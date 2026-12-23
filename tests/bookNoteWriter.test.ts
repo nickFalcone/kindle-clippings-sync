@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	appendToNote,
 	buildNewNote,
+	hasParentSegment,
 	renderClipping,
 	sanitizeFilename,
 } from '../src/bookNoteWriter';
@@ -62,6 +63,50 @@ describe('sanitizeFilename', () => {
 	it('does not treat COM0/LPT0 as reserved (only COM1-9/LPT1-9 are)', () => {
 		expect(sanitizeFilename('COM0')).toBe('COM0');
 		expect(sanitizeFilename('LPT0')).toBe('LPT0');
+	});
+});
+
+describe('sanitizeFilename length and control characters', () => {
+	const bytes = (value: string) => new TextEncoder().encode(value).length;
+
+	it('replaces control characters, which filesystems reject', () => {
+		expect(sanitizeFilename('Bad\u0000Book\u0007')).toBe('Bad Book');
+	});
+
+	it('caps names at 200 UTF-8 bytes without splitting a character', () => {
+		for (const long of ['x'.repeat(300), '本'.repeat(120), '😀'.repeat(80)]) {
+			const name = sanitizeFilename(long);
+			expect(bytes(name)).toBeLessThanOrEqual(200);
+			expect(name).not.toMatch(/\p{Surrogate}/u);
+		}
+		expect(sanitizeFilename('x'.repeat(200))).toBe('x'.repeat(200));
+	});
+
+	it('keeps long names that share a beginning distinct', () => {
+		const prefix = 'x'.repeat(250);
+		expect(sanitizeFilename(`${prefix} one`)).not.toBe(
+			sanitizeFilename(`${prefix} two`),
+		);
+	});
+
+	it('measures after NFC, which Obsidian applies to paths', () => {
+		// U+0958 is 3 bytes as written and 6 bytes once normalized.
+		const name = sanitizeFilename('\u0958'.repeat(60));
+		expect(bytes(name.normalize('NFC'))).toBeLessThanOrEqual(200);
+	});
+});
+
+describe('hasParentSegment', () => {
+	it('flags a .. segment with either slash', () => {
+		for (const folder of ['..', '../x', 'a/../b', 'a\\..\\b', 'Books/ .. ']) {
+			expect(hasParentSegment(folder)).toBe(true);
+		}
+	});
+
+	it('allows folders that cannot climb out', () => {
+		for (const folder of ['Reference/Books', './Books', '.books', 'a...b', '...']) {
+			expect(hasParentSegment(folder)).toBe(false);
+		}
 	});
 });
 
