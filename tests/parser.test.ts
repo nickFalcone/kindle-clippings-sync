@@ -311,6 +311,76 @@ describe('parseClippings — dedupe', () => {
 	});
 });
 
+describe('parseClippings — neighbouring highlights are not drafts', () => {
+	const at = (location: string, minute: number, ...body: string[]) =>
+		entry(
+			'Book (A B)',
+			`- Your Highlight at location ${location} | Added on Saturday, 26 March 2016 15:${String(minute).padStart(2, '0')}:00`,
+			'',
+			...body,
+		);
+	const STUB = '<You have reached the clipping limit for this item>';
+	const texts = (raw: string) => parseClippings(raw).map((c) => c.text);
+
+	it('keeps touching neighbours with different text', () => {
+		const raw =
+			at('132-136', 0, 'First sentence.') +
+			at('136-140', 1, 'Second, unrelated.');
+		expect(texts(raw)).toEqual(['First sentence.', 'Second, unrelated.']);
+	});
+
+	it('does not chain touching highlights into one cluster', () => {
+		const raw =
+			at('10-12', 0, 'Alpha passage.') +
+			at('12-14', 1, 'Bravo passage.') +
+			at('14-16', 2, 'Charlie passage.');
+		expect(texts(raw)).toEqual([
+			'Alpha passage.',
+			'Bravo passage.',
+			'Charlie passage.',
+		]);
+	});
+
+	it('keeps only the later draft when both handles were dragged', () => {
+		const raw =
+			at('132-136', 0, 'one two three four five') +
+			at('134-138', 1, 'three four five six seven');
+		expect(texts(raw)).toEqual(['three four five six seven']);
+	});
+
+	it('ignores whitespace differences between drafts', () => {
+		const raw =
+			at('132-136', 0, 'one two', '', 'three') +
+			at('132-137', 1, 'one two three four');
+		expect(texts(raw)).toEqual(['one two three four']);
+	});
+
+	it('keeps two newer separate highlights inside an older wide one', () => {
+		const raw =
+			at('100-120', 0, 'A wide sweep over the whole section.') +
+			at('102-104', 1, 'Early point.') +
+			at('110-112', 2, 'Late point.');
+		expect(texts(raw)).toEqual(
+			expect.arrayContaining(['Early point.', 'Late point.']),
+		);
+	});
+
+	it('never lets a newer stub drop a highlight with text', () => {
+		const raw = at('50-55', 0, 'Real words.') + at('53-58', 1, STUB);
+		expect(texts(raw)).toContain('Real words.');
+	});
+
+	it('drops an older stub overlapped by a newer highlight with text', () => {
+		const raw = at('50-55', 0, STUB) + at('53-58', 1, 'Real words.');
+		expect(texts(raw)).toEqual(['Real words.']);
+	});
+
+	it('never lets a newer empty highlight drop one with text', () => {
+		const raw = at('50-55', 0, 'Real words.') + at('53-58', 1, '');
+		expect(texts(raw)).toContain('Real words.');
+	});
+});
+
 describe('title/author parsing', () => {
 	it('uses the last parenthetical as author when the title has parens', () => {
 		expect(
