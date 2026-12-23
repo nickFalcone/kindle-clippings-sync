@@ -24,7 +24,9 @@ jobs:
 
         strategy:
             matrix:
-                os: [ubuntu-latest, windows-latest, macos-latest]
+                # No macOS: its runners often never start (issue #36), and no test
+                # depends on a real Mac.
+                os: [ubuntu-latest, windows-latest]
                 # The Node version Obsidian ships with.
                 node-version: [24.x]
 
