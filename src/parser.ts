@@ -200,46 +200,73 @@ export function collapseDrafts(clippings: Clipping[]): Clipping[] {
 	const at = (clipping: Clipping) => ({ clipping, index: order.get(clipping)! });
 
 	const kept: Clipping[] = [];
+	// Kept highlights that can supersede another entry, by book. Range and
+	// comparable text are computed once per clipping: this file only grows,
+	// and doing that work per compared pair dominated large syncs.
+	const keptByBook = new Map<string, KeptHighlight[]>();
 	const newestFirst = clippings
 		.filter(hasText)
 		.sort((a, b) => (isLaterDraft(at(a), at(b)) ? -1 : 1));
 	for (const c of newestFirst) {
-		const superseded = kept.some(
-			(n) =>
-				n.bookKey === c.bookKey &&
-				locationsOverlap(n, c) &&
-				sharesText(n.text, c.text),
+		const range = locationRange(c.location);
+		if (!range) {
+			kept.push(c); // overlaps nothing
+			continue;
+		}
+		let book = keptByBook.get(c.bookKey);
+		if (!book) {
+			book = [];
+			keptByBook.set(c.bookKey, book);
+		}
+		const text = comparableText(c.text);
+		const superseded = book.some(
+			(n) => rangesOverlap(n.range, range) && sharesText(n.text, text),
 		);
-		if (!superseded) kept.push(c);
+		if (superseded) continue;
+		kept.push(c);
+		book.push({ clipping: c, range, text });
 	}
 
 	const rest = collapseByLocation(
 		clippings.filter((c) => !hasText(c)),
-	).filter(
-		(c) =>
-			c.type !== 'highlight' ||
-			!kept.some(
+	).filter((c) => {
+		if (c.type !== 'highlight') return true;
+		const range = locationRange(c.location);
+		if (!range) return true;
+		return !keptByBook
+			.get(c.bookKey)
+			?.some(
 				(n) =>
-					n.bookKey === c.bookKey &&
-					locationsOverlap(n, c) &&
-					isLaterDraft(at(n), at(c)),
-			),
-	);
+					rangesOverlap(n.range, range) &&
+					isLaterDraft(at(n.clipping), at(c)),
+			);
+	});
 
 	// Preserve original file order in the output.
 	return [...kept, ...rest].sort((a, b) => order.get(a)! - order.get(b)!);
 }
 
-function locationsOverlap(x: Clipping, y: Clipping): boolean {
-	const a = locationRange(x.location);
-	const b = locationRange(y.location);
-	return !!a && !!b && a[0] <= b[1] && b[0] <= a[1];
+interface KeptHighlight {
+	clipping: Clipping;
+	range: [number, number];
+	/** Output of comparableText(). */
+	text: string;
 }
 
-/** One contains the other, or they overlap end to start (both handles moved). */
-function sharesText(a: string, b: string): boolean {
-	const x = a.replace(/\s+/g, ' ').trim();
-	const y = b.replace(/\s+/g, ' ').trim();
+function rangesOverlap(a: [number, number], b: [number, number]): boolean {
+	return a[0] <= b[1] && b[0] <= a[1];
+}
+
+/** Whitespace differs between drafts, so it is ignored when comparing. */
+function comparableText(text: string): string {
+	return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * One contains the other, or they overlap end to start (both handles moved).
+ * Takes comparableText() output.
+ */
+function sharesText(x: string, y: string): boolean {
 	return (
 		x.includes(y) ||
 		y.includes(x) ||
