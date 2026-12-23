@@ -1,11 +1,11 @@
-# kindle-sync.ps1 — pull My Clippings.txt from a USB-connected Kindle (Windows).
+# kindle-sync.ps1 - pull My Clippings.txt from a USB-connected Kindle (Windows).
 #
 # Newer Kindle firmware (5.16.2+) uses MTP instead of USB Mass Storage, so the
 # device appears under This PC as a portable device, not a drive letter. This
 # script copies My Clippings.txt to a local path for the Kindle Clippings Sync
 # Obsidian plugin to import.
 #
-# Intended as the plugin's pre-sync command — Obsidian runs the sync itself
+# Intended as the plugin's pre-sync command - Obsidian runs the sync itself
 # after this script finishes. Pair with kindle-sync.cmd so the setting can be
 # a single path: %USERPROFILE%\Kindle\kindle-sync.cmd
 #
@@ -15,12 +15,12 @@
 
 $ErrorActionPreference = 'Stop'
 trap {
-	[Console]::Error.WriteLine($_.Exception.Message)
+	[Console]::Error.WriteLine("kindle-sync: $($_.Exception.Message)")
 	exit 1
 }
 
 function Die([string]$Message) {
-	throw "kindle-sync: $Message"
+	throw $Message
 }
 
 function Get-ClippingsDest {
@@ -61,19 +61,67 @@ function ConvertTo-AsinsJson($Entries) {
 	return "[" + "`n" + ($parts -join ",`n") + "`n]`n"
 }
 
-function Find-MassStorageClippings {
+# A source is trusted only if its USB vendor ID is Amazon's (1949), never for its
+# name or contents. Any failed or empty lookup rejects it. Hardware that fakes
+# the vendor ID is still accepted.
+function Test-AmazonDrive($Disk) {
 	try {
-		$disks = Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2' -ErrorAction SilentlyContinue
+		$drives = @($Disk |
+			Get-CimAssociatedInstance -ResultClassName Win32_DiskPartition -ErrorAction Stop |
+			Get-CimAssociatedInstance -ResultClassName Win32_DiskDrive -ErrorAction Stop)
+		if ($drives.Count -eq 0) { return $false }
+		foreach ($drive in $drives) {
+			$parent = (Get-PnpDeviceProperty -InstanceId $drive.PNPDeviceID -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data
+			if ($parent -notmatch '^USB\\VID_1949&') { return $false }
+		}
+		return $true
 	} catch {
-		return $null
+		return $false
 	}
-	foreach ($disk in @($disks)) {
+}
+
+# Anchored to This PC's own prefix: network devices are listed there too, as
+# "::{...}\uuid:<anything>", and choose that text themselves.
+function Test-AmazonPortableDevice($Item) {
+	try {
+		return $Item.Path -match '^::\{20D04FE0-3AEA-1069-A2D8-08002B30309D\}\\+\?\\usb#vid_1949&'
+	} catch {
+		return $false
+	}
+}
+
+$script:Ignored = @{}
+
+# Returns Found (an Amazon drive is present) and Clippings (path, or $null).
+# Network and optical drives are never a Kindle, and probing them can hang.
+function Find-MassStorageClippings {
+	$result = @{ Found = $false; Clippings = $null }
+	try {
+		$disks = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' -ErrorAction Stop)
+	} catch {
+		return $result
+	}
+	foreach ($disk in $disks) {
+		$clippings = $null
 		foreach ($rel in @('documents\My Clippings.txt', 'My Clippings.txt')) {
-			$candidate = Join-Path $disk.DeviceID $rel
-			if (Test-Path -LiteralPath $candidate) { return $candidate }
+			$candidate = "$($disk.DeviceID)\$rel"
+			if (Test-Path -LiteralPath $candidate -ErrorAction SilentlyContinue) {
+				$clippings = $candidate
+				break
+			}
+		}
+		if (Test-AmazonDrive $disk) {
+			$result.Found = $true
+			if ($clippings) {
+				$result.Clippings = $clippings
+				return $result
+			}
+		} elseif ($clippings -and -not $script:Ignored[$disk.DeviceID]) {
+			$script:Ignored[$disk.DeviceID] = $true
+			[Console]::Error.WriteLine("kindle-sync: ignoring $clippings - $($disk.DeviceID) is not a verified Kindle")
 		}
 	}
-	return $null
+	return $result
 }
 
 function Get-ShellFolderItems($FolderItem) {
@@ -84,10 +132,6 @@ function Get-ShellFolderItems($FolderItem) {
 	} catch {
 		return @()
 	}
-}
-
-function Test-KindleName([string]$Name) {
-	return $Name -match '(?i)kindle|paperwhite|scribe|oasis'
 }
 
 function Find-NamedChild($FolderItem, [string]$Wanted, [int]$Depth) {
@@ -122,24 +166,19 @@ function Add-AsinsFromFolder($FolderItem, [int]$Depth, $Into) {
 	}
 }
 
+# Returns Device and Clippings, preferring an Amazon device that holds the file:
+# a Kindle may be connected alongside a charging Fire tablet.
 function Find-KindlePortableDevice($Shell) {
+	$result = @{ Device = $null; Clippings = $null }
 	$computer = $Shell.NameSpace(17)
-	if ($null -eq $computer) { return $null }
-	$named = $null
-	$fallback = New-Object System.Collections.Generic.List[object]
+	if ($null -eq $computer) { return $result }
 	foreach ($item in @($computer.Items())) {
-		if (Test-KindleName $item.Name) {
-			$named = $item
-			break
-		}
-		$fallback.Add($item)
+		if (-not (Test-AmazonPortableDevice $item)) { continue }
+		$result.Device = $item
+		$result.Clippings = Find-NamedChild $item 'My Clippings.txt' 4
+		if ($null -ne $result.Clippings) { return $result }
 	}
-	if ($null -ne $named) { return $named }
-	foreach ($item in $fallback) {
-		$clippings = Find-NamedChild $item 'My Clippings.txt' 4
-		if ($null -ne $clippings) { return $item }
-	}
-	return $null
+	return $result
 }
 
 function Copy-MtpItemToFile($Shell, $Item, [string]$DestFile) {
@@ -168,10 +207,10 @@ function Copy-MtpItemToFile($Shell, $Item, [string]$DestFile) {
 			}
 		}
 		if (-not (Test-Path -LiteralPath $staged)) {
-			Die 'MTP copy did not produce a file — unplug/replug the Kindle, tap its connect prompt, and retry'
+			Die 'MTP copy did not produce a file - unplug/replug the Kindle, tap its connect prompt, and retry'
 		}
 		if ((Get-Item -LiteralPath $staged).Length -le 0) {
-			Die 'fetched an empty file — replug and retry'
+			Die 'fetched an empty file - replug and retry'
 		}
 		Move-Item -LiteralPath $staged -Destination $DestFile -Force
 	} finally {
@@ -182,7 +221,7 @@ function Copy-MtpItemToFile($Shell, $Item, [string]$DestFile) {
 function Copy-LocalFile([string]$Source, [string]$DestFile) {
 	if (-not (Test-Path -LiteralPath $Source)) { Die "source disappeared: $Source" }
 	$size = (Get-Item -LiteralPath $Source).Length
-	if ($size -le 0) { Die 'fetched an empty file — replug and retry' }
+	if ($size -le 0) { Die 'fetched an empty file - replug and retry' }
 	$destDir = Split-Path -Parent $DestFile
 	$tmp = Join-Path $destDir ('.clippings.' + $PID + '.tmp')
 	Copy-Item -LiteralPath $Source -Destination $tmp -Force
@@ -190,7 +229,8 @@ function Copy-LocalFile([string]$Source, [string]$DestFile) {
 }
 
 function Invoke-Pull([string]$Dest, [string]$AsinsDest) {
-	$mass = Find-MassStorageClippings
+	$drive = Find-MassStorageClippings
+	$mass = $drive.Clippings
 	if ($mass) {
 		Write-Host "Fetching My Clippings.txt from the Kindle (mass storage)..."
 		Copy-LocalFile $mass $Dest
@@ -206,11 +246,12 @@ function Invoke-Pull([string]$Dest, [string]$AsinsDest) {
 	}
 
 	$shell = New-Object -ComObject Shell.Application
-	$kindle = Find-KindlePortableDevice $shell
-	if ($null -eq $kindle) {
-		Die 'no Kindle found — is it plugged in, awake, and its connect prompt accepted?'
+	$portable = Find-KindlePortableDevice $shell
+	$kindle = $portable.Device
+	if ($null -eq $kindle -and -not $drive.Found) {
+		Die 'no Kindle found - is it plugged in, awake, and its connect prompt accepted?'
 	}
-	$clippings = Find-NamedChild $kindle 'My Clippings.txt' 4
+	$clippings = $portable.Clippings
 	if ($null -eq $clippings) {
 		Die "'My Clippings.txt' not found on device"
 	}
@@ -244,10 +285,10 @@ try {
 }
 
 if (-not $pulled -or -not (Test-Path -LiteralPath $dest)) {
-	Die 'MTP fetch failed — unplug/replug the Kindle, tap its connect prompt, and retry'
+	Die 'MTP fetch failed - unplug/replug the Kindle, tap its connect prompt, and retry'
 }
 $bytes = (Get-Item -LiteralPath $dest).Length
-if ($bytes -le 0) { Die 'fetched an empty file — replug and retry' }
+if ($bytes -le 0) { Die 'fetched an empty file - replug and retry' }
 Write-Host "Copied $bytes bytes to $dest"
 if (Test-Path -LiteralPath $asinsDest) {
 	$asinBytes = (Get-Item -LiteralPath $asinsDest).Length
