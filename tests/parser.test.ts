@@ -375,9 +375,75 @@ describe('parseClippings — neighbouring highlights are not drafts', () => {
 		expect(texts(raw)).toEqual(['Real words.']);
 	});
 
+	it('keeps a newer stub that overlaps an older highlight with text', () => {
+		const raw = at('50-55', 0, 'Real words.') + at('53-58', 1, STUB);
+		expect(parseClippings(raw).map((c) => c.truncated)).toEqual([false, true]);
+	});
+
+	it('never lets a newer highlight drop an older note or bookmark', () => {
+		const other = (type: string, ...body: string[]) =>
+			entry(
+				'Book (A B)',
+				`- Your ${type} at location 53 | Added on Saturday, 26 March 2016 14:00:00`,
+				'',
+				...body,
+			);
+		const raw =
+			other('Note', 'my thought') +
+			other('Bookmark') +
+			at('50-55', 0, 'Real words.');
+		expect(parseClippings(raw).map((c) => c.type)).toEqual([
+			'note',
+			'bookmark',
+			'highlight',
+		]);
+	});
+
 	it('never lets a newer empty highlight drop one with text', () => {
 		const raw = at('50-55', 0, 'Real words.') + at('53-58', 1, '');
 		expect(texts(raw)).toContain('Real words.');
+	});
+});
+
+describe('parseClippings — drafts are only matched by numeric location', () => {
+	const at = (book: string, where: string, second: number, text: string) =>
+		entry(
+			book,
+			`- Your Highlight ${where} | Added on Saturday, 26 March 2016 14:59:0${second}`,
+			'',
+			text,
+		);
+
+	it('keeps highlights without a location even when their text is related', () => {
+		const texts = parseClippings(
+			at('A (X)', 'on page 3', 1, 'the quick brown fox') +
+				at('A (X)', 'on page 3', 2, 'the quick brown fox jumps'),
+		).map((c) => c.text);
+		expect(texts).toEqual(['the quick brown fox', 'the quick brown fox jumps']);
+	});
+
+	it('keeps a stub without a location beside a newer highlight', () => {
+		const clippings = parseClippings(
+			at(
+				'A (X)',
+				'on page 3',
+				1,
+				'<You have reached the clipping limit for this item>',
+			) + at('A (X)', 'at location 5-6', 2, 'the quick brown fox'),
+		);
+		expect(clippings.map((c) => c.truncated)).toEqual([true, false]);
+	});
+
+	it('does not let a highlight drop an older stub in another book', () => {
+		const clippings = parseClippings(
+			at(
+				'A (X)',
+				'at location 5-6',
+				1,
+				'<You have reached the clipping limit for this item>',
+			) + at('B (X)', 'at location 5-6', 2, 'the quick brown fox'),
+		);
+		expect(clippings.map((c) => c.bookKey)).toEqual(['A (X)', 'B (X)']);
 	});
 });
 

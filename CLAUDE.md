@@ -8,6 +8,7 @@ Obsidian plugin (TypeScript, desktop-only) that imports a Kindle's `My Clippings
 npm test        # Vitest suite in tests/ — run after any src/ change
 npm run build   # tsc type-check (src/ AND tests/) + esbuild bundle → main.js
 npm run lint    # eslint
+npm run bench   # parser timings on generated files; run before and after perf changes
 npm run deploy  # test → build → deploy to live vault → verify (see LOCAL-DEV.md)
 npm run pre-pr  # deploy + lint — run before opening a PR
 ```
