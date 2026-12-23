@@ -187,9 +187,11 @@ Newer Kindle firmware replaced USB Mass Storage with MTP, which macOS cannot mou
 
 ## MTP Kindles on Windows (firmware 5.16.2+)
 
-Windows shows the Kindle under This PC as a portable device, not as a drive letter, so the plugin still cannot open `My Clippings.txt` in place. `scripts/kindle-sync.ps1` (installed as `%USERPROFILE%\Kindle\kindle-sync.cmd`) copies the file locally first: it tries a removable drive letter if the Kindle still mounts that way, then falls back to the Shell.Application MTP copy. It also writes `device-asins.raw.json` beside the clippings file. Env overrides are the same as the macOS helper (`KINDLE_CLIPPINGS_DEST`, `KINDLE_DEVICE_ASINS_DEST`).
+Windows shows the Kindle under This PC as a portable device, not as a drive letter, so the plugin still cannot open `My Clippings.txt` in place. `scripts/kindle-sync.ps1` (installed as `%USERPROFILE%\Kindle\kindle-sync.cmd`) copies the file locally first: it tries a drive letter if the Kindle still mounts that way, then falls back to the Shell.Application MTP copy. It also writes `device-asins.raw.json` beside the clippings file. Env overrides are the same as the macOS helper (`KINDLE_CLIPPINGS_DEST`, `KINDLE_DEVICE_ASINS_DEST`).
 
-One-time install: `scripts/install-windows.ps1`. Set the plugin's pre-sync command to `"%USERPROFILE%\Kindle\kindle-sync.cmd"`. (From WSL, `scripts/install-windows.sh` copies the same files into your Windows home directory; Obsidian still has to be the Windows app.)
+The helper reads only from devices whose USB vendor ID is Amazon's (`1949`). USB sticks, phones, folders and network locations are ignored even if they are named "Kindle" or hold a `My Clippings.txt`; an ignored drive that holds the file is named on stderr. If two Amazon devices are connected, the one holding the file is used. Limitation: hardware that deliberately fakes Amazon's vendor ID is still accepted.
+
+One-time install: `scripts/install-windows.ps1` (run it again after updating `scripts/kindle-sync.ps1`). Set the plugin's pre-sync command to `"%USERPROFILE%\Kindle\kindle-sync.cmd"`. (From WSL, `scripts/install-windows.sh` copies the same files into your Windows home directory; Obsidian still has to be the Windows app.)
 
 The same USB drop-off quirk applies; plug in and sync promptly. Field-verified (2026-08-16) on the same Paperwhite Signature Edition: pull + delta append, existing notes left intact.
 

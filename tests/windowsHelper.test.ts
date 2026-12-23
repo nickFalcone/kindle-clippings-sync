@@ -1,0 +1,222 @@
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Drives the real scripts/kindle-sync.ps1 under Windows PowerShell, with the
+ * device lookups faked by tests/fixtures/kindle-sync-harness.ps1. Runs on
+ * Windows and in WSL; skipped where powershell.exe does not exist.
+ *
+ * The fakes encode assumptions about what Windows reports, so they do not
+ * replace the hardware checks in LOCAL-DEV.md.
+ */
+
+interface Drive {
+	id: string;
+	/** Win32_LogicalDisk.DriveType: 2 = removable, 3 = fixed. */
+	type: number;
+	/** Device parent of each physical disk behind the volume. */
+	parents: string[];
+	file?: string;
+	fail?:
+		| 'no-partition'
+		| 'no-disk'
+		| 'parent-throws'
+		| 'parent-errors'
+		| 'parent-empty';
+}
+
+/** An entry under This PC. */
+interface ShellItem {
+	name: string;
+	path: string;
+	fs: boolean;
+	file?: string;
+}
+
+interface Scenario {
+	drives?: Drive[];
+	items?: ShellItem[];
+}
+
+const THIS_PC = '::{20D04FE0-3AEA-1069-A2D8-08002B30309D}';
+const WPD = '{6ac27878-a6fa-4155-ba85-f98f491d4f33}';
+const AMAZON = 'USB\\VID_1949&PID_0004\\SERIAL';
+const STICK = 'USB\\VID_0951&PID_1666\\SERIAL';
+
+const kindle = (over: Partial<ShellItem> = {}): ShellItem => ({
+	name: 'Kindle Paperwhite',
+	path: `${THIS_PC}\\\\\\?\\usb#vid_1949&pid_9981#serial#${WPD}`,
+	fs: false,
+	file: 'from kindle',
+	...over,
+});
+
+const drive = (over: Partial<Drive> = {}): Drive => ({
+	id: 'K:',
+	type: 2,
+	parents: [STICK],
+	file: 'from drive',
+	...over,
+});
+
+const hasPowerShell =
+	spawnSync('powershell.exe', ['-NoProfile', '-Command', 'exit 0']).status === 0;
+
+function windowsPath(relative: string): string {
+	const path = fileURLToPath(new URL(relative, import.meta.url));
+	if (process.platform === 'win32') return path;
+	return execFileSync('wslpath', ['-w', path], { encoding: 'utf8' }).trim();
+}
+
+const harness = hasPowerShell ? windowsPath('./fixtures/kindle-sync-harness.ps1') : '';
+const script = hasPowerShell ? windowsPath('../scripts/kindle-sync.ps1') : '';
+
+interface Result {
+	code: number;
+	dest: string;
+	stderr: string;
+}
+
+function run({ drives = [], items = [] }: Scenario): Promise<Result> {
+	const scenario = Buffer.from(JSON.stringify({ drives, items })).toString('base64');
+	const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', harness];
+	args.push('-Script', script, '-ScenarioBase64', scenario);
+	return new Promise((resolve, reject) => {
+		execFile('powershell.exe', args, { encoding: 'utf8' }, (_error, stdout, stderr) => {
+			const line = stdout.split(/\r?\n/).find((l) => l.startsWith('RESULT:'));
+			if (!line) {
+				reject(new Error(`harness failed:\n${stdout}\n${stderr}`));
+				return;
+			}
+			const result = JSON.parse(line.slice('RESULT:'.length)) as Omit<Result, 'stderr'>;
+			resolve({ ...result, stderr });
+		});
+	});
+}
+
+function expectRejected(result: Result) {
+	expect(result.stderr).toContain('no Kindle found');
+	expect(result.dest).toBe('previous copy');
+	expect(result.code).toBe(1);
+}
+
+function expectImported(result: Result, content: string) {
+	expect(result.dest).toBe(content);
+	expect(result.code).toBe(0);
+}
+
+// Each run is its own process and temp folder, so they can overlap.
+describe.skipIf(!hasPowerShell).concurrent('kindle-sync.ps1', { timeout: 60_000 }, () => {
+	it('reports an error as one readable line with a single prefix', async () => {
+		expect((await run({})).stderr.trim()).toBe(
+			'kindle-sync: no Kindle found - is it plugged in, awake, and its connect prompt accepted?',
+		);
+	});
+
+	describe('drive letters', () => {
+		it.each([2, 3])('imports from an Amazon drive of type %i', async (type) => {
+			expectImported(await run({ drives: [drive({ type, parents: [AMAZON] })] }), 'from drive');
+		});
+
+		it('rejects a USB stick holding the file and says so once', async () => {
+			const result = await run({ drives: [drive()] });
+			expectRejected(result);
+			// The pull is retried; the notice should not repeat the line.
+			expect(result.stderr.match(/ignoring K:/g)).toHaveLength(1);
+		});
+
+		it('prefers the MTP Kindle over a USB stick holding the file', async () => {
+			const result = await run({ drives: [drive()], items: [kindle()] });
+			expectImported(result, 'from kindle');
+			expect(result.stderr).toContain('ignoring K:');
+		});
+
+		it('rejects a drive that only looks like a Kindle under This PC', async () => {
+			expectRejected(
+				await run({
+					drives: [drive({ type: 3 })],
+					items: [{ name: 'Kindle (K:)', path: 'K:\\', fs: true, file: 'from drive' }],
+				}),
+			);
+		});
+
+		it.each([
+			'no-partition',
+			'no-disk',
+			'parent-throws',
+			'parent-errors',
+			'parent-empty',
+		] as const)('rejects a drive when the identity lookup fails: %s', async (fail) => {
+			expectRejected(await run({ drives: [drive({ parents: [AMAZON], fail })] }));
+		});
+
+		it('rejects a volume only partly on an Amazon disk', async () => {
+			expectRejected(await run({ drives: [drive({ parents: [AMAZON, STICK] })] }));
+		});
+
+		it('does not match the vendor ID elsewhere in the parent ID', async () => {
+			expectRejected(
+				await run({ drives: [drive({ parents: ['USB\\VID_0951&PID_1666\\USB\\VID_1949&'] })] }),
+			);
+		});
+	});
+
+	describe('This PC items', () => {
+		it('imports from an MTP Kindle, whatever its name or path case', async () => {
+			const { path } = kindle();
+			expectImported(
+				await run({ items: [kindle({ name: 'Bedside', path: path.toUpperCase() })] }),
+				'from kindle',
+			);
+		});
+
+		it.each<[string, Partial<ShellItem>]>([
+			['a phone', { path: `${THIS_PC}\\\\\\?\\usb#vid_18d1&pid_4ee1#serial#${WPD}` }],
+			['a folder', { path: 'C:\\Users\\me\\Kindle', fs: true }],
+			['a folder with a device-like path', { path: 'C:\\usb#vid_1949&pid_9981', fs: true }],
+			['a network location', { path: 'ftp://host/usb#vid_1949&pid_9981' }],
+			// Network devices are listed too, and choose their own uuid.
+			['a network device', { path: `${THIS_PC}\\uuid:usb#vid_1949&pid_9981` }],
+		])('rejects %s named Kindle and holding the file', async (_label, over) => {
+			expectRejected(await run({ items: [kindle({ name: 'Kindle', ...over })] }));
+		});
+	});
+
+	describe('Amazon devices without the file', () => {
+		it.each<[string, Scenario]>([
+			['MTP', { items: [kindle({ file: undefined })] }],
+			['drive letter', { drives: [drive({ parents: [AMAZON], file: undefined })] }],
+		])('reports the missing file, not a missing Kindle: %s', async (_label, scenario) => {
+			const result = await run(scenario);
+			expect(result.stderr).toContain("'My Clippings.txt' not found on device");
+			expect(result.dest).toBe('previous copy');
+			expect(result.code).toBe(1);
+		});
+
+		it('skips a Fire tablet without the file for the Kindle that has it', async () => {
+			expectImported(
+				await run({ items: [kindle({ name: 'Kindle Fire', file: undefined }), kindle()] }),
+				'from kindle',
+			);
+		});
+
+		it('skips an Amazon drive without the file for the MTP Kindle that has it', async () => {
+			expectImported(
+				await run({
+					drives: [drive({ parents: [AMAZON], file: undefined })],
+					items: [kindle()],
+				}),
+				'from kindle',
+			);
+		});
+	});
+});
+
+// Windows PowerShell 5.1 reads a BOM-less script as ANSI, which garbles anything
+// else in a message.
+it.each(['kindle-sync.ps1', 'install-windows.ps1'])('%s is ASCII only', (name) => {
+	const source = readFileSync(new URL(`../scripts/${name}`, import.meta.url), 'utf8');
+	expect(source.match(/.*[^\t\r\n -~].*/g) ?? []).toEqual([]);
+});

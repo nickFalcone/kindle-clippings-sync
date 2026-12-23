@@ -115,6 +115,20 @@ npm run deploy
 
 Shared iCloud `data.json` now stores those paths under `settings.platforms.win32` and keeps `platforms.darwin` for the Mac. Sync hashes stay shared, so Windows will not re-append clippings the Mac already imported.
 
+#### Testing the helper on hardware
+
+`tests/windowsHelper.test.ts` runs the real script with faked devices (on Windows and in WSL; skipped elsewhere). What Windows actually reports can only be checked with devices plugged in. After reinstalling the helper, run these in a **non-elevated** PowerShell. To leave your real copy alone, first set `$env:KINDLE_CLIPPINGS_DEST = "$env:TEMP\kindle-test\My Clippings.txt"`; run the helper with `& "$env:USERPROFILE\Kindle\kindle-sync.cmd"`.
+
+1. Kindle identity. An MTP Kindle should show `IsFileSystem : False` and a `Path` starting `::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#vid_1949&`:
+
+   ```powershell
+   (New-Object -ComObject Shell.Application).NameSpace(17).Items() | Format-List Name, IsFileSystem, Path
+   ```
+
+2. Kindle only: the helper prints `Copied <n> bytes`.
+3. USB stick holding `documents\My Clippings.txt`, no Kindle: `ignoring <drive>` and `no Kindle found`.
+4. The same stick plus the Kindle: `ignoring <drive>`, then the Kindle's file is copied.
+
 ## Pre-sync command setting
 
 Recommended value in plugin settings on macOS:
