@@ -184,6 +184,49 @@ Fresh new highlight.
 		expect(notices.at(-1)).toBe('Kindle sync: nothing new.');
 	});
 
+	describe('unrecognized entries', () => {
+		const UNKNOWN = `Secret Title (Someone)
+- Zor blenk ta fip 7 | Zonk 93-95 | Dref 4. Quux 2017 19:32:01
+
+secret text
+==========
+`;
+
+		it('reports an unsupported file and writes nothing', async () => {
+			const { app, plugin } = await setup(UNKNOWN + UNKNOWN);
+			await plugin.syncClippings();
+
+			expect(app.vault.calls).toEqual([]);
+			expect(notices).toEqual([
+				'Kindle sync: nothing new. 2 entries were not recognized (unsupported Kindle language or format).',
+			]);
+		});
+
+		it('imports the good entries of a mixed file and reports the rest', async () => {
+			const { app, plugin } = await setup(FIXTURE + UNKNOWN);
+			await plugin.syncClippings();
+
+			expect([...app.vault.files.keys()].sort()).toEqual([
+				FAHRENHEIT,
+				KAHNEMAN,
+			]);
+			expect(notices).toEqual([
+				'Kindle sync: added 3 clippings across 2 books. 1 entry was not recognized (unsupported Kindle language or format).',
+			]);
+		});
+
+		it('reports them alongside a failed write', async () => {
+			const { app, plugin } = await setup(FIXTURE + UNKNOWN);
+			vi.spyOn(app.vault, 'create').mockRejectedValue(new Error('EROFS'));
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			await plugin.syncClippings();
+
+			expect(notices.at(-1)).toBe(
+				`Kindle sync: 1 entry was not recognized (unsupported Kindle language or format). Could not write 2 books — "${FAHRENHEIT}": EROFS`,
+			);
+		});
+	});
+
 	it('carries sync state across a data.json round-trip', async () => {
 		const { app, plugin } = await setup();
 		await plugin.syncClippings();

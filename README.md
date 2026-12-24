@@ -48,7 +48,7 @@ Four differences, each a consequence of the design goals above rather than a fea
 
 1. Plug the Kindle in with a USB cable. If the Kindle shows a "connect to computer" prompt, tap to accept it.
 2. **Right away**, click the book icon in Obsidian's left sidebar (Kindles quietly disconnect themselves a minute or so after being plugged in — if you waited too long, unplug, replug, and click again).
-3. A notification tells you what happened: "added N clippings across M books", or "nothing new". If a book's note can't be written, it says which, syncs the other books, and retries that one next time. That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
+3. A notification tells you what happened: "added N clippings across M books", or "nothing new". If a book's note can't be written, it says which, syncs the other books, and retries that one next time. If some entries are in a language or format the plugin can't read, it says how many (see [Unrecognized entries](#unrecognized-entries)). That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
 
 ## Setup
 
@@ -191,15 +191,32 @@ Sync state lives in the plugin's `data.json` (`syncState.syncedHashes`, keyed by
 The parser (`src/parser.ts`, pure function, fully unit-tested) bakes in these observations about the file format:
 
 - Entries are separated by `==========`. Entry = book line, metadata line, blank line, optional body.
-- Three entry types: `Your Highlight`, `Your Note`, `Your Bookmark` (bookmarks have no body).
+- Three entry types: highlight, note and bookmark (bookmarks have no body). In English: `Your Highlight`, `Your Note`, `Your Bookmark`.
+- **Languages:** the metadata line is written in the Kindle's language. English, Spanish, German, French, Portuguese, Japanese, Simplified Chinese and Traditional Chinese are recognized, entry by entry, so a file with several languages works and there is nothing to set. Only English has been checked on a real device; the other wordings come from other open-source projects. Note headings stay in English. See [Unrecognized entries](#unrecognized-entries).
 - **Book identity is the exact first line** (e.g. `Fahrenheit 451 (Ray Bradbury)`), sanitized for the filename (names over 200 bytes are shortened and given a short hash). No fuzzy title matching — the exact string is the v1 grouping contract.
 - The last parenthetical on the book line is the author string; it's normalized to a list by splitting on `;`, `&`, and `and`, flipping a single `Last, First` comma.
 - Page (`on page 92`) is optional; many ebooks only have `at location 1406-1407`. Location may be a range or a single number and is stored as written.
-- Two date formats are recognized: `26 March 2016 14:59:39` (international) and `December 30, 2015 7:31:41 PM` (US). Anything else fails soft — `addedAt` is null. The parser never throws on malformed entries; it skips them.
+- Two English date formats are recognized: `26 March 2016 14:59:39` (international) and `December 30, 2015 7:31:41 PM` (US), plus one format for each other language. Anything else fails soft — `addedAt` is null. The parser never throws on malformed entries; it skips them.
 - Multi-line (paragraph) highlight bodies are preserved and rendered as an indented single bullet.
 - A leading UTF-8 BOM and CRLF line endings are both handled (both vary across Kindle firmware).
-- **Clipping limit:** for DRM-limited books Kindle writes `<You have reached the clipping limit for this item>` instead of the text. These are surfaced as a visible `**[Clipping limit reached — …]**` stub bullet (toggleable), never silently dropped.
+- **Clipping limit:** for DRM-limited books Kindle writes `<You have reached the clipping limit for this item>` instead of the text. These are surfaced as a visible `**[Clipping limit reached — …]**` stub bullet (toggleable), never silently dropped. The message is recognized only in English; in other languages it is imported as ordinary text.
 - **Duplicates & edit drafts:** the file is append-only on-device — exact duplicates are deduped by hash of `(book key, location, type, text)`. Beyond that (confirmed on a real Paperwhite): *resizing a highlight's boundaries or editing a note appends a new entry per adjustment*, with overlapping location ranges — the file journals every intermediate draft, while the device shows only the final state. The parser drops a highlight when a newer one in the same book has an overlapping (or touching) location range **and** related text: the newer contains the older, the older contains a newer one of at least 10 characters, or the end of one matches the start of the other for at least 10 characters. A highlight trimmed to under 10 characters therefore leaves its longer draft behind. Overlap alone is not enough, because locations are coarse and separate highlights often share a boundary. Notes, bookmarks and clipping-limit stubs collapse by overlapping location alone, and a stub never displaces a highlight that has text. "Newer" goes by timestamp, falling back to file order. The trade-off: a draft whose text no longer matches is kept, giving you an extra bullet rather than a lost highlight. Highlights that an earlier version wrongly dropped are appended on your next sync. That first sync after upgrading may also append some old drafts that earlier versions had hidden; delete any you don't want.
+
+### Unrecognized entries
+
+If the sync notice says that entries were not recognized, your Kindle uses a language or format the plugin can't read yet. Those entries are skipped, and the rest are imported as usual.
+
+To get it supported, or if a language listed above imports with a missing or wrong page, location or date, [open an issue](https://github.com/nickFalcone/kindle-clippings-sync/issues) with your Kindle's language and one highlight, one note and one bookmark from `My Clippings.txt`. **Replace the title and the text with made-up words**, and leave the line starting with `-` exactly as it is:
+
+```text
+Some Book (Some Author)
+- Ihre Markierung auf Seite 7 | Position 93-95 | Hinzugefügt am Samstag, 4. Februar 2017 19:32:01
+
+made-up text
+==========
+```
+
+Known gap: some Japanese files reportedly mix languages in one line (`- Your Highlight on ページ 13 | 位置No. 360-361 | …`). Those import as English entries without a location. Reading the location now would import them a second time.
 
 ## MTP Kindles on macOS (firmware 5.16.2+)
 

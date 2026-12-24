@@ -20,7 +20,7 @@ import {
 	KindleClippingsSettingTab,
 	SYNC_COMMAND_LABEL,
 } from './settings';
-import { parseClippings, groupByBook } from './parser';
+import { countUnrecognized, parseClippings, groupByBook } from './parser';
 import {
 	appendToNote,
 	buildNewNote,
@@ -149,7 +149,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 
 		if (hasParentSegment(this.settings.targetFolder)) {
 			new Notice(
-				'Kindle sync cancelled: the book notes folder must not contain "..". Change it in settings.',
+				'Kindle sync canceled: the book notes folder must not contain "..". Change it in settings.',
 			);
 			return;
 		}
@@ -164,7 +164,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 					new PreSyncCommandModal(this.app, preSync, resolve).open(),
 				);
 				if (!approved) {
-					new Notice('Pre-sync command not approved — sync cancelled.');
+					new Notice('Pre-sync command not approved — sync canceled.');
 					return;
 				}
 				this.settings.approvedPreSyncCommand = preSync;
@@ -272,15 +272,27 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 			touchedBooks++;
 		}
 
-		const added = `added ${newClippings} clipping${newClippings === 1 ? '' : 's'} across ${touchedBooks} book${touchedBooks === 1 ? '' : 's'}.`;
-		if (failures.length === 0) {
-			new Notice(`Kindle sync: ${newClippings === 0 ? 'nothing new.' : added}`);
-			return;
+		const parts: string[] = [];
+		if (newClippings > 0) {
+			parts.push(
+				`added ${newClippings} clipping${newClippings === 1 ? '' : 's'} across ${touchedBooks} book${touchedBooks === 1 ? '' : 's'}.`,
+			);
+		} else if (failures.length === 0) {
+			parts.push('nothing new.');
 		}
-		const failed = `Could not write ${failures.length} book${failures.length === 1 ? '' : 's'} — ${failures[0]}`;
-		new Notice(
-			`Kindle sync: ${newClippings === 0 ? '' : `${added} `}${failed}`,
-		);
+		// Only the count: titles and text are the user's private reading.
+		const unrecognized = countUnrecognized(raw);
+		if (unrecognized > 0) {
+			parts.push(
+				`${unrecognized} ${unrecognized === 1 ? 'entry was' : 'entries were'} not recognized (unsupported Kindle language or format).`,
+			);
+		}
+		if (failures.length > 0) {
+			parts.push(
+				`Could not write ${failures.length} book${failures.length === 1 ? '' : 's'} — ${failures[0]}`,
+			);
+		}
+		new Notice(`Kindle sync: ${parts.join(' ')}`);
 	}
 
 	/** Optional bookKey → ASIN map for cover URLs. Absent or unreadable → empty. */
