@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	countUnrecognized,
 	groupByBook,
 	hashClipping,
 	parseAuthors,
@@ -511,5 +512,205 @@ describe('groupByBook', () => {
 		expect(fahrenheit!.clippings).toHaveLength(2);
 		expect(fahrenheit!.title).toBe('Fahrenheit 451');
 		expect(fahrenheit!.authors).toEqual(['Ray Bradbury']);
+	});
+});
+
+// language | type | page | location | addedAt | metadata line (empty = null).
+// Wording collected from open-source projects, not from devices we own (#46).
+const LOCALIZED_SAMPLES = `
+	es|highlight|10|150-160|2024-01-01T11:00:00|- Tu subrayado en la página 10 | Ubicación 150-160 | Añadido el lunes, 1 de enero de 2024 11:00:00
+	es|highlight|6|36-40|2019-09-30T18:00:39|- La subrayado en la página 6 | posición 36-40 | Añadido el lunes, 30 de septiembre de 2019 18:00:39
+	es|note|10|150|2024-01-01T11:01:00|- Tu nota en la página 10 | Ubicación 150 | Añadido el lunes, 1 de enero de 2024 11:01:00
+	de|highlight|7|93-95|2017-02-04T19:32:01|- Ihre Markierung auf Seite 7 | Position 93-95 | Hinzugefügt am Samstag, 4. Februar 2017 19:32:01
+	de|highlight||88-89|2024-03-04T10:11:12|- Ihre Markierung bei Position 88-89 | Hinzugefügt am Montag, 4. März 2024 10:11:12
+	de|note||22|2018-06-14T23:10:11|- Ihre Notiz bei Position 22 | Hinzugefügt am Donnerstag, 14. Juni 2018 23:10:11
+	de|bookmark|9|120|2017-02-04T19:40:00|- Ihr Lesezeichen auf Seite 9 | Position 120 | Hinzugefügt am Samstag, 4. Februar 2017 19:40:00
+	fr|highlight|12|170-172|2017-03-05T21:41:47|- Votre surlignement sur la page 12 | emplacement 170-172 | Ajouté le dimanche 5 mars 2017 21:41:47
+	fr|note|12|172|2017-03-05T21:42:05|- Votre note sur la page 12 | emplacement 172 | Ajouté le dimanche 5 mars 2017 21:42:05
+	fr|bookmark|30|410|2017-03-06T08:00:00|- Votre signet sur la page 30 | emplacement 410 | Ajouté le lundi 6 mars 2017 08:00:00
+	pt|highlight|49|494-495|2026-11-13T10:00:00|- Seu destaque na página 49 | posição 494-495 | Adicionado: sexta-feira, 13 de novembro de 2026 10:00:00
+	pt|bookmark|49|494|2026-11-13T10:01:00|- Seu marcador na página 49 | posição 494 | Adicionado: sexta-feira, 13 de novembro de 2026 10:01:00
+	ja|highlight||9-10|2017-03-05T21:41:47|- 位置No. 9-10のハイライト |作成日: 2017年3月5日日曜日 21:41:47
+	ja|highlight|12|150-152|2017-03-06T15:05:00|- 12ページ|位置No. 150-152のハイライト |作成日: 2017年3月6日月曜日 午後3:05:00
+	ja|note||10|2017-03-05T21:42:10|- 位置No. 10のメモ |作成日: 2017年3月5日日曜日 21:42:10
+	zh-CN|highlight|1|12-14|2023-05-19T13:11:48|- 您在第 1 页（位置 #12-14）的标注 | 添加于 2023年5月19日星期五 下午1:11:48
+	zh-CN|bookmark|4||2015-03-31T14:25:19|- 您在第 4 页的书签 | 添加于 2015年3月31日星期二 下午2:25:19
+	zh-TW|highlight||20-21|2023-07-04T10:18:24|- 您在位置 #20-21 的標註 | 新增於 2023年7月4日星期二 上午10:18:24
+`
+	.trim()
+	.split('\n')
+	.map((row) => {
+		const [lang, type, page, location, addedAt, ...meta] = row
+			.trim()
+			.split('|');
+		return {
+			lang,
+			type,
+			page: page || null,
+			location: location || null,
+			addedAt,
+			meta: meta.join('|'),
+		};
+	});
+
+const INVENTED = entry(
+	'Some Book (Someone)',
+	'- Zor blenk ta fip 7 | Zonk 93-95 | Dref 4. Quux 2017 19:32:01',
+	'',
+	'made-up text',
+);
+
+describe('parseClippings — other Kindle languages', () => {
+	const localized = (meta: string, text = 'made-up text') =>
+		entry('Some Book (Someone)', meta, '', text);
+
+	it('covers every sample line', () => {
+		expect(LOCALIZED_SAMPLES).toHaveLength(18);
+	});
+
+	it.each(LOCALIZED_SAMPLES)(
+		'$lang $type: $meta',
+		({ type, page, location, addedAt, meta }) => {
+			const clippings = parseClippings(localized(meta));
+			expect(clippings).toHaveLength(1);
+			expect(clippings[0]).toMatchObject({
+				bookKey: 'Some Book (Someone)',
+				type,
+				page,
+				location,
+				addedAt,
+				text: type === 'bookmark' ? '' : 'made-up text',
+			});
+		},
+	);
+
+	it('imports a file that mixes English, German and Japanese', () => {
+		const clippings = parseClippings(
+			HIGHLIGHT_WITH_PAGE +
+				localized(
+					'- Ihre Markierung auf Seite 7 | Position 93-95 | Hinzugefügt am Samstag, 4. Februar 2017 19:32:01',
+				) +
+				localized(
+					'- 位置No. 10のメモ |作成日: 2017年3月5日日曜日 21:42:10',
+				),
+		);
+		expect(clippings.map((c) => [c.type, c.location])).toEqual([
+			['highlight', '1406-1407'],
+			['highlight', '93-95'],
+			['note', '10'],
+		]);
+	});
+
+	it('collapses overlapping German drafts of one highlight', () => {
+		const clippings = parseClippings(
+			localized(
+				'- Ihre Markierung bei Position 88-88 | Hinzugefügt am Montag, 4. März 2024 10:11:12',
+				'one two three',
+			) +
+				localized(
+					'- Ihre Markierung bei Position 88-89 | Hinzugefügt am Montag, 4. März 2024 10:11:20',
+					'one two three four five',
+				),
+		);
+		expect(clippings.map((c) => c.text)).toEqual(['one two three four five']);
+	});
+
+	it('imports an entry with an unknown month, without a date', () => {
+		const [c] = parseClippings(
+			localized(
+				'- Ihre Markierung bei Position 88-89 | Hinzugefügt am Montag, 4. Quux 2024 10:11:12',
+			),
+		);
+		expect(c!.location).toBe('88-89');
+		expect(c!.addedAt).toBeNull();
+	});
+
+	it('reads 12 AM as midnight and 12 PM as noon in Chinese', () => {
+		const dates = ['上午', '下午'].map(
+			(marker) =>
+				parseClippings(
+					localized(
+						`- 您在位置 #20-21 的标注 | 添加于 2023年7月4日星期二 ${marker}12:05:06`,
+					),
+				)[0]!.addedAt,
+		);
+		expect(dates).toEqual(['2023-07-04T00:05:06', '2023-07-04T12:05:06']);
+	});
+});
+
+describe('parseClippings — English results are frozen', () => {
+	// Literal values from before other languages were supported. A changed hash
+	// re-imports highlights people already have, so never update these.
+	it('keeps the hashes of existing entries', () => {
+		expect(
+			parseClippings(HIGHLIGHT_WITH_PAGE + NOTE + BOOKMARK).map((c) => c.hash),
+		).toEqual(['13c43f98b0fc9e', '00dab7e5bb6f60', '18828e630c4461']);
+	});
+
+	it('ignores foreign keywords in the highlighted text', () => {
+		const [c] = parseClippings(
+			entry(
+				'Some Book (Someone)',
+				'- Your Note on page 3 | location 12 | Added on Saturday, 26 March 2016 14:59:39',
+				'',
+				'- Ihre Markierung auf Seite 7 | Position 93-95',
+			),
+		);
+		expect(c).toMatchObject({
+			type: 'note',
+			page: '3',
+			location: '12',
+			addedAt: '2016-03-26T14:59:39',
+			text: '- Ihre Markierung auf Seite 7 | Position 93-95',
+		});
+	});
+
+	it('still skips the older English wording instead of half-reading it', () => {
+		const raw = entry(
+			'Some Book (Someone)',
+			'- Note on Page 5 | Loc. 88 | Added on Saturday, March 26, 2016, 02:59 PM',
+			'',
+			'a thought',
+		);
+		expect(parseClippings(raw)).toEqual([]);
+		expect(countUnrecognized(raw)).toBe(1);
+	});
+});
+
+describe('countUnrecognized', () => {
+	it('is 0 for supported files', () => {
+		const samples = LOCALIZED_SAMPLES.map(({ meta }) =>
+			entry('Some Book (Someone)', meta, '', 'made-up text'),
+		).join('');
+		expect(
+			countUnrecognized(HIGHLIGHT_WITH_PAGE + NOTE + BOOKMARK + samples),
+		).toBe(0);
+		expect(countUnrecognized('')).toBe(0);
+	});
+
+	it('counts entries in an unknown language', () => {
+		expect(
+			countUnrecognized('\uFEFF' + INVENTED + HIGHLIGHT_WITH_PAGE + INVENTED),
+		).toBe(2);
+		expect(
+			countUnrecognized((INVENTED + INVENTED).replace(/\n/g, '\r\n')),
+		).toBe(2);
+	});
+
+	it('does not count chunks without a metadata line', () => {
+		expect(
+			countUnrecognized('garbage\n' + SEP + '\ntitle\nplain text\n' + SEP),
+		).toBe(0);
+	});
+
+	it('counts an Italian note instead of importing it without its location', () => {
+		const raw = entry(
+			'Some Book (Someone)',
+			'- La tua nota a pagina 5 | posizione 88 | Aggiunto in data lunedì 1 gennaio 2024 11:00:00',
+			'',
+			'made-up text',
+		);
+		expect(parseClippings(raw)).toEqual([]);
+		expect(countUnrecognized(raw)).toBe(1);
 	});
 });
