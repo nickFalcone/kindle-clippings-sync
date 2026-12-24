@@ -204,7 +204,7 @@ The parser (`src/parser.ts`, pure function, fully unit-tested) bakes in these ob
 
 ### Unrecognized entries
 
-If the sync notice says that entries were not recognised, your Kindle uses a language or format the plugin can't read yet. Those entries are skipped, and the rest are imported as usual.
+If the sync notice says that entries were not recognized, your Kindle uses a language or format the plugin can't read yet. Those entries are skipped, and the rest are imported as usual.
 
 To get it supported, or if a language listed above imports with a missing or wrong page, location or date, [open an issue](https://github.com/nickFalcone/kindle-clippings-sync/issues) with your Kindle's language and one highlight, one note and one bookmark from `My Clippings.txt`. **Replace the title and the text with made-up words**, and leave the line starting with `-` exactly as it is:
 

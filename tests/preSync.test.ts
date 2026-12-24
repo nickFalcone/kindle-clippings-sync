@@ -247,7 +247,7 @@ describe('pre-sync command — consent gate', () => {
 		expect(exec.commands).toEqual([`${COMMAND} --verbose`]);
 	});
 
-	it('cancelling aborts before the command runs or the file is read', async () => {
+	it('canceling aborts before the command runs or the file is read', async () => {
 		const { app, plugin } = await setup();
 
 		const pending = plugin.syncClippings();
@@ -258,7 +258,7 @@ describe('pre-sync command — consent gate', () => {
 		expect(exec.commands).toEqual([]);
 		expect(vi.mocked(readFile)).not.toHaveBeenCalled();
 		expect(app.vault.files.size).toBe(0);
-		expect(notices.at(-1)).toBe('Pre-sync command not approved — sync cancelled.');
+		expect(notices.at(-1)).toBe('Pre-sync command not approved — sync canceled.');
 		// A refusal must not be remembered as an approval.
 		expect(plugin.settings.approvedPreSyncCommand).toBe('');
 	});
@@ -273,7 +273,7 @@ describe('pre-sync command — consent gate', () => {
 
 		expect(exec.commands).toEqual([]);
 		expect(app.vault.files.size).toBe(0);
-		expect(notices.at(-1)).toBe('Pre-sync command not approved — sync cancelled.');
+		expect(notices.at(-1)).toBe('Pre-sync command not approved — sync canceled.');
 	});
 });
 

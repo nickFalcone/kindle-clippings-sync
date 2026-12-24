@@ -312,7 +312,7 @@ describe('parseClippings — dedupe', () => {
 	});
 });
 
-describe('parseClippings — neighbouring highlights are not drafts', () => {
+describe('parseClippings — neighboring highlights are not drafts', () => {
 	const at = (location: string, minute: number, ...body: string[]) =>
 		entry(
 			'Book (A B)',
@@ -323,7 +323,7 @@ describe('parseClippings — neighbouring highlights are not drafts', () => {
 	const STUB = '<You have reached the clipping limit for this item>';
 	const texts = (raw: string) => parseClippings(raw).map((c) => c.text);
 
-	it('keeps touching neighbours with different text', () => {
+	it('keeps touching neighbors with different text', () => {
 		const raw =
 			at('132-136', 0, 'First sentence.') +
 			at('136-140', 1, 'Second, unrelated.');

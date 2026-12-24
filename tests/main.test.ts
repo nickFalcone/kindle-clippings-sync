@@ -184,7 +184,7 @@ Fresh new highlight.
 		expect(notices.at(-1)).toBe('Kindle sync: nothing new.');
 	});
 
-	describe('unrecognised entries', () => {
+	describe('unrecognized entries', () => {
 		const UNKNOWN = `Secret Title (Someone)
 - Zor blenk ta fip 7 | Zonk 93-95 | Dref 4. Quux 2017 19:32:01
 
@@ -198,7 +198,7 @@ secret text
 
 			expect(app.vault.calls).toEqual([]);
 			expect(notices).toEqual([
-				'Kindle sync: nothing new. 2 entries were not recognised (unsupported Kindle language or format).',
+				'Kindle sync: nothing new. 2 entries were not recognized (unsupported Kindle language or format).',
 			]);
 		});
 
@@ -211,7 +211,7 @@ secret text
 				KAHNEMAN,
 			]);
 			expect(notices).toEqual([
-				'Kindle sync: added 3 clippings across 2 books. 1 entry was not recognised (unsupported Kindle language or format).',
+				'Kindle sync: added 3 clippings across 2 books. 1 entry was not recognized (unsupported Kindle language or format).',
 			]);
 		});
 
@@ -222,7 +222,7 @@ secret text
 			await plugin.syncClippings();
 
 			expect(notices.at(-1)).toBe(
-				`Kindle sync: 1 entry was not recognised (unsupported Kindle language or format). Could not write 2 books — "${FAHRENHEIT}": EROFS`,
+				`Kindle sync: 1 entry was not recognized (unsupported Kindle language or format). Could not write 2 books — "${FAHRENHEIT}": EROFS`,
 			);
 		});
 	});

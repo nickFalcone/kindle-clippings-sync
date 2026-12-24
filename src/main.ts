@@ -149,7 +149,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 
 		if (hasParentSegment(this.settings.targetFolder)) {
 			new Notice(
-				'Kindle sync cancelled: the book notes folder must not contain "..". Change it in settings.',
+				'Kindle sync canceled: the book notes folder must not contain "..". Change it in settings.',
 			);
 			return;
 		}
@@ -164,7 +164,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 					new PreSyncCommandModal(this.app, preSync, resolve).open(),
 				);
 				if (!approved) {
-					new Notice('Pre-sync command not approved — sync cancelled.');
+					new Notice('Pre-sync command not approved — sync canceled.');
 					return;
 				}
 				this.settings.approvedPreSyncCommand = preSync;
@@ -284,7 +284,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 		const unrecognized = countUnrecognized(raw);
 		if (unrecognized > 0) {
 			parts.push(
-				`${unrecognized} ${unrecognized === 1 ? 'entry was' : 'entries were'} not recognised (unsupported Kindle language or format).`,
+				`${unrecognized} ${unrecognized === 1 ? 'entry was' : 'entries were'} not recognized (unsupported Kindle language or format).`,
 			);
 		}
 		if (failures.length > 0) {

@@ -70,7 +70,7 @@ function getElectronDialog(): {
 
 /*
  * This tab renders through `display()`, which Obsidian deprecated in 1.13.0 in
- * favour of the declarative `getSettingDefinitions()` API. That costs one
+ * favor of the declarative `getSettingDefinitions()` API. That costs one
  * accepted standing lint warning — `obsidianmd/settings-tab/
  * prefer-setting-definitions` — and one real thing: these settings don't appear
  * in settings search on 1.13.0+.

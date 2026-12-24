@@ -50,7 +50,7 @@ Requires Node ≥ 22 (CI tests 24.x). To try your build in Obsidian, copy `main.
 ### Tests and style
 
 - Add tests for any `src/` change. Parser fixtures are inline strings built with the `entry()` helper in `tests/parser.test.ts`. Extend the real-device patterns there rather than inventing formats. The append-only/idempotency guarantees asserted in `tests/pipeline.test.ts` must keep passing.
-- `npm run lint` must report **no errors and no new warnings**. Exactly one standing warning is accepted, `obsidianmd/settings-tab/prefer-setting-definitions`: the settings tab renders through `display()`, which Obsidian deprecated in 1.13.0 in favour of the declarative settings API. Keeping `display()` is deliberate, because `minAppVersion` is 1.4.0 and the replacement requires 1.13.0; the comment above `KindleClippingsSettingTab` in `src/settings.ts` covers the migration paths. The rule can't be suppressed, and stubbing the method out to hide it isn't a fix.
+- `npm run lint` must report **no errors and no new warnings**. Exactly one standing warning is accepted, `obsidianmd/settings-tab/prefer-setting-definitions`: the settings tab renders through `display()`, which Obsidian deprecated in 1.13.0 in favor of the declarative settings API. Keeping `display()` is deliberate, because `minAppVersion` is 1.4.0 and the replacement requires 1.13.0; the comment above `KindleClippingsSettingTab` in `src/settings.ts` covers the migration paths. The rule can't be suppressed, and stubbing the method out to hide it isn't a fix.
 - Formatting follows `.editorconfig` (tabs); match the style of the surrounding code.
 
 ## Releases

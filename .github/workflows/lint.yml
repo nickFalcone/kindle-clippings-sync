@@ -12,7 +12,7 @@ permissions:
     contents: read
 
 # A new commit on a PR cancels that PR's older run. Runs on main get a group
-# of their own (run_id), because runs sharing a group can be cancelled while
+# of their own (run_id), because runs sharing a group can be canceled while
 # queued even when cancel-in-progress is false.
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}

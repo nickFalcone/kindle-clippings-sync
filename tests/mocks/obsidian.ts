@@ -167,7 +167,7 @@ export function clickButton(text: string): void {
 	const button = buttons.find((candidate) => candidate.text === text);
 	if (!button?.handler) {
 		throw new Error(
-			`No button labelled "${text}". Present: ${
+			`No button labeled "${text}". Present: ${
 				buttons.map((b) => b.text).join(', ') || '(none)'
 			}`,
 		);
