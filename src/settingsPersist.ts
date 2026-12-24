@@ -42,16 +42,25 @@ function pickShared(
 	source: Partial<KindleClippingsSettings> | undefined,
 ): Pick<
 	KindleClippingsSettings,
-	'targetFolder' | 'includeNotes' | 'includeBookmarks' | 'includeTruncated'
+	| 'targetFolder'
+	| 'includeNotes'
+	| 'includeBookmarks'
+	| 'includeTruncated'
+	| 'highlightStyle'
 > {
 	const out: Pick<
 		KindleClippingsSettings,
-		'targetFolder' | 'includeNotes' | 'includeBookmarks' | 'includeTruncated'
+		| 'targetFolder'
+		| 'includeNotes'
+		| 'includeBookmarks'
+		| 'includeTruncated'
+		| 'highlightStyle'
 	> = {
 		targetFolder: DEFAULT_SETTINGS.targetFolder,
 		includeNotes: DEFAULT_SETTINGS.includeNotes,
 		includeBookmarks: DEFAULT_SETTINGS.includeBookmarks,
 		includeTruncated: DEFAULT_SETTINGS.includeTruncated,
+		highlightStyle: DEFAULT_SETTINGS.highlightStyle,
 	};
 	if (!source) return out;
 	if (typeof source.targetFolder === 'string' && source.targetFolder.trim()) {
@@ -65,6 +74,12 @@ function pickShared(
 	}
 	if (typeof source.includeTruncated === 'boolean') {
 		out.includeTruncated = source.includeTruncated;
+	}
+	if (
+		source.highlightStyle === 'quote' ||
+		source.highlightStyle === 'callout'
+	) {
+		out.highlightStyle = source.highlightStyle;
 	}
 	return out;
 }

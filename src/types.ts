@@ -1,5 +1,7 @@
 export type ClippingType = 'highlight' | 'note' | 'bookmark';
 
+export type HighlightStyle = 'bullet' | 'quote' | 'callout';
+
 export interface Clipping {
 	/**
 	 * The exact first line of the entry as written in My Clippings.txt,

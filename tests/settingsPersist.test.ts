@@ -142,3 +142,20 @@ describe('persistSettings', () => {
 		expect(afterMac.includeBookmarks).toBe(true);
 	});
 });
+
+describe('highlightStyle', () => {
+	it('survives save and load on every platform', () => {
+		const saved = persistSettings(
+			{ ...DEFAULT_SETTINGS, highlightStyle: 'callout' },
+			'darwin',
+		);
+		expect(resolveSettings(saved, 'darwin').highlightStyle).toBe('callout');
+		expect(resolveSettings(saved, 'win32').highlightStyle).toBe('callout');
+	});
+
+	it('falls back to bullet when missing or unknown', () => {
+		expect(resolveSettings({}, 'darwin').highlightStyle).toBe('bullet');
+		const unknown = { highlightStyle: 'fancy' } as unknown as PersistedSettings;
+		expect(resolveSettings(unknown, 'darwin').highlightStyle).toBe('bullet');
+	});
+});

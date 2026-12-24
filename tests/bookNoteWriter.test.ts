@@ -387,3 +387,112 @@ describe('appendToNote — idempotent append-only semantics', () => {
 		expect(result).not.toContain('media-amazon.com');
 	});
 });
+
+describe('highlight styles', () => {
+	const single = makeClipping();
+	const multi = makeClipping({ text: 'First paragraph.\n\nSecond paragraph.' });
+	const bare = makeClipping({ page: null, location: null });
+	const label = 'Page 92, Location 1406-1407';
+	const other = makeClipping({ location: '1500', text: 'Another line.' });
+
+	it('renders a quote', () => {
+		expect(renderClipping(single, 'quote')).toBe(
+			`> It was a pleasure to burn.\n>\n> — ${label}`,
+		);
+		expect(renderClipping(multi, 'quote')).toBe(
+			`> First paragraph.\n>\n> Second paragraph.\n>\n> — ${label}`,
+		);
+		expect(renderClipping(bare, 'quote')).toBe('> It was a pleasure to burn.');
+	});
+
+	it('renders a callout', () => {
+		expect(renderClipping(single, 'callout')).toBe(
+			`> [!quote] ${label}\n> It was a pleasure to burn.`,
+		);
+		expect(renderClipping(multi, 'callout')).toBe(
+			`> [!quote] ${label}\n> First paragraph.\n>\n> Second paragraph.`,
+		);
+		expect(renderClipping(bare, 'callout')).toBe(
+			'> [!quote]\n> It was a pleasure to burn.',
+		);
+	});
+
+	it.each(['quote', 'callout'] as const)(
+		'keeps notes, bookmarks and stubs as bullets in %s style',
+		(style) => {
+			for (const clipping of [
+				makeClipping({ type: 'note' }),
+				makeClipping({ type: 'bookmark', text: '' }),
+				makeClipping({ truncated: true, text: '' }),
+			]) {
+				expect(renderClipping(clipping, style)).toBe(renderClipping(clipping));
+			}
+		},
+	);
+
+	it('escapes quoted text that would become a callout', () => {
+		const tricky = makeClipping({ text: '[!warning] careful' });
+		expect(renderClipping(tricky, 'quote')).toMatch(/^> \\\[!warning\] careful\n/);
+	});
+
+	it.each(['bullet', 'quote', 'callout'] as const)(
+		'neutralizes markup in %s style',
+		(style) => {
+			const out = renderClipping(
+				makeClipping({ text: '<b> ![[x]] `code`' }),
+				style,
+			);
+			expect(out).toContain('&lt;b> \\![[x]] \\`code\\`');
+		},
+	);
+
+	it.each(['quote', 'callout'] as const)(
+		'separates adjacent %s blocks with a blank line',
+		(style) => {
+			const blocks = `${renderClipping(single, style)}\n\n${renderClipping(other, style)}`;
+			expect(buildNewNote(BOOK, [single, other], style)).toContain(
+				`## Highlights\n\n${blocks}\n`,
+			);
+			const note = buildNewNote(BOOK, [single], style);
+			expect(appendToNote(note, [other], style)).toBe(
+				`${note}\n${renderClipping(other, style)}\n`,
+			);
+		},
+	);
+
+	it('separates a callout appended under bullets', () => {
+		const note = buildNewNote(BOOK, [single]);
+		expect(appendToNote(note, [other], 'callout')).toBe(
+			`${note}\n${renderClipping(other, 'callout')}\n`,
+		);
+	});
+
+	it('separates a bullet appended under callouts', () => {
+		const note = buildNewNote(BOOK, [single], 'callout');
+		expect(appendToNote(note, [other])).toBe(
+			`${note}\n${renderClipping(other)}\n`,
+		);
+	});
+
+	it('separates a stub bullet from the quotes around it', () => {
+		const stub = makeClipping({ truncated: true, text: '', location: '1450' });
+		expect(buildNewNote(BOOK, [single, stub, other], 'quote')).toContain(
+			[single, stub, other].map((c) => renderClipping(c, 'quote')).join('\n\n'),
+		);
+	});
+
+	it('stays in the Highlights section, with a blank line before the next heading', () => {
+		const note = `${buildNewNote(BOOK, [single])}## My thoughts\n\nMine.\n`;
+		const out = appendToNote(note, [other], 'callout');
+		expect(out).toContain(
+			`${renderClipping(single)}\n\n${renderClipping(other, 'callout')}\n\n## My thoughts\n\nMine.\n`,
+		);
+	});
+
+	it('adds a blank line below a block when user text follows directly', () => {
+		const note = '## Highlights\n## Mine';
+		expect(appendToNote(note, [other], 'quote')).toBe(
+			`## Highlights\n\n${renderClipping(other, 'quote')}\n\n## Mine`,
+		);
+	});
+});

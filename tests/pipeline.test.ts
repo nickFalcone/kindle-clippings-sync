@@ -6,7 +6,7 @@ import {
 	sanitizeFilename,
 } from '../src/bookNoteWriter';
 import { SyncStateStore } from '../src/syncState';
-import { Clipping } from '../src/types';
+import { Clipping, HighlightStyle } from '../src/types';
 
 /**
  * Drives the same pipeline main.ts runs, against an in-memory "vault"
@@ -18,6 +18,7 @@ function sync(
 	vault: Map<string, string>,
 	state: SyncStateStore,
 	include: (c: Clipping) => boolean = (c) => c.type !== 'bookmark',
+	style?: HighlightStyle,
 ): void {
 	for (const book of groupByBook(parseClippings(raw))) {
 		const fresh = book.clippings.filter(
@@ -29,8 +30,8 @@ function sync(
 		vault.set(
 			file,
 			existing === undefined
-				? buildNewNote(book, fresh)
-				: appendToNote(existing, fresh),
+				? buildNewNote(book, fresh, style)
+				: appendToNote(existing, fresh, style),
 		);
 		for (const c of fresh) state.add(book.key, c.hash);
 	}
@@ -180,5 +181,34 @@ Second, unrelated.
 
 		sync(older + newer, vault, state);
 		expect(vault.get(file)).toBe(after);
+	});
+});
+
+describe('changing the highlight style', () => {
+	it('re-imports nothing and styles only later clippings', () => {
+		const vault = new Map<string, string>();
+		const state = new SyncStateStore();
+		sync(FIXTURE, vault, state);
+		const before = new Map(vault);
+
+		sync(FIXTURE, vault, state, undefined, 'callout');
+		expect(vault).toEqual(before);
+
+		const added = `Fahrenheit 451 (Ray Bradbury)
+- Your Highlight on page 50 | location 900-901 | Added on Sunday, 27 March 2016 10:00:00
+
+A made-up new line.
+==========
+`;
+		sync(FIXTURE + added, vault, state, undefined, 'callout');
+		const file = 'Fahrenheit 451 (Ray Bradbury).md';
+		const old = before.get(file)!;
+		const updated = vault.get(file)!;
+		expect(updated).toContain(
+			'> [!quote] Page 50, Location 900-901\n> A made-up new line.',
+		);
+		expect(updated).toContain('- It was a pleasure to burn. (Page 45, Location 810-812)');
+		expect(updated.match(/\[!quote\]/g)).toHaveLength(1);
+		expect(updated.split('\n').length).toBeGreaterThan(old.split('\n').length);
 	});
 });

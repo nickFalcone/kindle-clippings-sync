@@ -241,7 +241,7 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 					// Vault.process is atomic — a read+modify pair could clobber a
 					// write that lands in between (e.g. Obsidian Sync/iCloud).
 					await this.app.vault.process(existing, (content) =>
-						appendToNote(content, fresh),
+						appendToNote(content, fresh, this.settings.highlightStyle),
 					);
 				} else if (existing) {
 					// A folder with this name — refuse rather than overwrite anything.
@@ -251,7 +251,11 @@ export default class KindleClippingsSyncPlugin extends Plugin {
 					await this.ensureFolder(this.settings.targetFolder);
 					await this.app.vault.create(
 						filePath,
-						buildNewNote({ ...book, coverUrl }, fresh),
+						buildNewNote(
+							{ ...book, coverUrl },
+							fresh,
+							this.settings.highlightStyle,
+						),
 					);
 				}
 			} catch (error) {

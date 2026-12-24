@@ -1,5 +1,5 @@
 import { hashClipping } from './parser';
-import { Book, Clipping, ClippingType } from './types';
+import { Book, Clipping, ClippingType, HighlightStyle } from './types';
 
 /**
  * Produces note content from parsed clippings. Pure string-in/string-out —
@@ -13,7 +13,7 @@ import { Book, Clipping, ClippingType } from './types';
 
 /**
  * Template knobs live here in one place — tweak headings, ordering, or the
- * bullet renderers below to change the output format.
+ * renderers below to change the output format.
  */
 export const TEMPLATE = {
 	headings: {
@@ -28,6 +28,8 @@ export const TEMPLATE = {
 	truncatedLabel:
 		'**[Clipping limit reached — Kindle did not save this highlight text]**',
 	bookmarkLabel: 'Bookmark',
+	calloutMarker: '[!quote]',
+	quoteAttribution: '—',
 };
 
 /**
@@ -139,8 +141,22 @@ function locationLabel(clipping: Clipping): string {
 	return parts.join(', ');
 }
 
-/** Render one clipping as a Markdown bullet. */
-export function renderClipping(clipping: Clipping): string {
+/** Prefix every line so the whole text stays inside one blockquote. */
+function blockquote(text: string): string {
+	return text
+		.split('\n')
+		.map((line) => (line.trim() ? `> ${line}` : '>'))
+		.join('\n');
+}
+
+/**
+ * Render one clipping as Markdown. The style applies only to highlights with
+ * text; everything else is always a bullet.
+ */
+export function renderClipping(
+	clipping: Clipping,
+	style: HighlightStyle = 'bullet',
+): string {
 	const label = defuse(locationLabel(clipping));
 	const suffix = label ? ` (${label})` : '';
 	if (clipping.truncated) {
@@ -148,6 +164,20 @@ export function renderClipping(clipping: Clipping): string {
 	}
 	if (clipping.type === 'bookmark') {
 		return `- ${TEMPLATE.bookmarkLabel}${suffix}`;
+	}
+	if (clipping.type === 'highlight' && style === 'callout') {
+		const title = label ? ` ${label}` : '';
+		return blockquote(
+			`${TEMPLATE.calloutMarker}${title}\n${defuse(clipping.text)}`,
+		);
+	}
+	if (clipping.type === 'highlight' && style === 'quote') {
+		// A quote that opens with "[!" would be read as a callout.
+		const text = defuse(clipping.text).replace(/^\[!/, '\\[!');
+		const attribution = label
+			? `\n\n${TEMPLATE.quoteAttribution} ${label}`
+			: '';
+		return blockquote(text + attribution);
 	}
 	// Multi-line (paragraph) highlights: indent continuation lines so the
 	// whole text stays inside one bullet.
@@ -167,15 +197,41 @@ function groupByType(clippings: Clipping[]): [ClippingType, Clipping[]][] {
 		.map((type) => [type, buckets[type]]);
 }
 
+/**
+ * Bullets sit on consecutive lines. A blockquote needs a blank line on each
+ * side, or Markdown merges it with its neighbors.
+ */
+function renderSection(clippings: Clipping[], style: HighlightStyle): string {
+	let out = '';
+	let previous = '';
+	for (const clipping of clippings) {
+		const block = renderClipping(clipping, style);
+		if (previous) {
+			out += isQuoted(previous) || isQuoted(block) ? '\n\n' : '\n';
+		}
+		out += block;
+		previous = block;
+	}
+	return out;
+}
+
+function isQuoted(markdown: string): boolean {
+	return markdown.startsWith('>');
+}
+
 /** Build a brand-new note: frontmatter plus one section per clipping type. */
-export function buildNewNote(book: Book, clippings: Clipping[]): string {
+export function buildNewNote(
+	book: Book,
+	clippings: Clipping[],
+	style: HighlightStyle = 'bullet',
+): string {
 	const parts = [renderFrontmatter(book)];
 	if (book.coverUrl) {
 		parts.push(`![${TEMPLATE.coverImageAlt}](${book.coverUrl})`);
 	}
 	for (const [type, members] of groupByType(clippings)) {
 		parts.push(
-			`${TEMPLATE.headings[type]}\n\n${members.map(renderClipping).join('\n')}`,
+			`${TEMPLATE.headings[type]}\n\n${renderSection(members, style)}`,
 		);
 	}
 	return parts.join('\n\n') + '\n';
@@ -185,13 +241,20 @@ export function buildNewNote(book: Book, clippings: Clipping[]): string {
  * Append new clippings to an existing note, under their type's heading.
  * Everything already in the note is left byte-for-byte untouched except for
  * insertion points. If a section heading is missing (user deleted it, or the
- * book never had that type), the heading + bullets are appended at the end.
+ * book never had that type), the heading + clippings are appended at the end.
  */
-export function appendToNote(existing: string, clippings: Clipping[]): string {
+export function appendToNote(
+	existing: string,
+	clippings: Clipping[],
+	style: HighlightStyle = 'bullet',
+): string {
 	let content = existing;
 	for (const [type, members] of groupByType(clippings)) {
-		const bullets = members.map(renderClipping).join('\n');
-		content = insertIntoSection(content, TEMPLATE.headings[type], bullets);
+		content = insertIntoSection(
+			content,
+			TEMPLATE.headings[type],
+			renderSection(members, style),
+		);
 	}
 	return content;
 }
@@ -199,14 +262,14 @@ export function appendToNote(existing: string, clippings: Clipping[]): string {
 function insertIntoSection(
 	content: string,
 	heading: string,
-	bullets: string,
+	section: string,
 ): string {
 	const lines = content.split('\n');
 	const headingIdx = lines.findIndex((line) => line.trim() === heading);
 	if (headingIdx === -1) {
 		// Section missing — append it at the end of the note.
 		const base = content.replace(/\n*$/, '');
-		return `${base}\n\n${heading}\n\n${bullets}\n`;
+		return `${base}\n\n${heading}\n\n${section}\n`;
 	}
 	// Section ends at the next heading (any level) or EOF.
 	let end = lines.length;
@@ -222,8 +285,16 @@ function insertIntoSection(
 	while (insertAt > headingIdx + 1 && lines[insertAt - 1]!.trim() === '') {
 		insertAt--;
 	}
-	const needsBlank = insertAt === headingIdx + 1; // empty section
-	const insertion = needsBlank ? ['', ...bullets.split('\n')] : bullets.split('\n');
+	const insertion = section.split('\n');
+	const needsBlankBefore =
+		insertAt === headingIdx + 1 || // empty section
+		isQuoted(lines[insertAt - 1]!) ||
+		isQuoted(insertion[0]!);
+	const needsBlankAfter =
+		isQuoted(insertion[insertion.length - 1]!) &&
+		(lines[insertAt] ?? '').trim() !== '';
+	if (needsBlankBefore) insertion.unshift('');
+	if (needsBlankAfter) insertion.push('');
 	lines.splice(insertAt, 0, ...insertion);
 	return lines.join('\n');
 }
