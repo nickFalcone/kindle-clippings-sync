@@ -108,12 +108,12 @@ const LOCALIZED_KINDS: [ClippingType, RegExp][] = [
 ];
 const LOCALIZED_LOCATION =
 	/(?:posici[oó]n|ubicaci[oó]n|position|emplacement|posi[cç][aã]o|位置)\s*(?:No\.|#)?\s*(\d+(?:-\d+)?)/i;
-const LOCALIZED_PAGE = /(?:p[aá]gina|seite|page)\s+([0-9]+|[ivxlcdm]+)\b/i;
-const CJK_PAGE = /(\d+)\s*(?:ページ|页|頁)/;
+const LOCALIZED_PAGE = /(?:p[aá]gina|seite|page)\s+(\d+(?:-\d+)?|[ivxlcdm]+)\b/i;
+const CJK_PAGE = /(\d+(?:-\d+)?)\s*(?:ページ|页|頁)/;
 const LOCALIZED_DATE =
-	/(\d{1,2})\.?\s+(?:de\s+)?(\p{L}+)\s+(?:de\s+)?(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/u;
+	/(\d{1,2})(?:\.|er)?\s+(?:de\s+)?(\p{L}+)\s+(?:de\s+)?(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})(?:\s*([ap])\.?\s*m\b)?/iu;
 const CJK_DATE =
-	/(\d{4})年(\d{1,2})月(\d{1,2})日\S*\s+(上午|下午|午前|午後)?\s*(\d{1,2}):(\d{2}):(\d{2})/;
+	/(\d{4})年(\d{1,2})月(\d{1,2})日\D*?(上午|下午|午前|午後)?\s*(\d{1,2}):(\d{2}):(\d{2})/;
 
 /**
  * Lines that share a word like "note" or "nota" with a supported language but
@@ -121,7 +121,7 @@ const CJK_DATE =
  * Page 5 | Loc. 88 | Added on ...". The hash includes the location, so
  * importing these without one would duplicate them once they are supported.
  */
-const UNSUPPORTED_META = /\bposizione\b|\|\s*Added on\b/i;
+const UNSUPPORTED_META = /\bposizione\b|\|\s*(?:Added on|Aggiunto)\b/i;
 
 /** No name means different months in different languages. */
 const LOCALIZED_MONTHS = new Map(
@@ -149,7 +149,12 @@ function parseLocalizedDate(raw: string): string | null {
 	m = raw.match(LOCALIZED_DATE);
 	const month = m && LOCALIZED_MONTHS.get(m[2]!.toLowerCase());
 	if (!m || !month) return null;
-	return toIso(+m[3]!, month, +m[1]!, +m[4]!, +m[5]!, +m[6]!);
+	let hour = +m[4]!;
+	if (m[7]) {
+		hour %= 12;
+		if (m[7].toLowerCase() === 'p') hour += 12;
+	}
+	return toIso(+m[3]!, month, +m[1]!, hour, +m[5]!, +m[6]!);
 }
 
 function toIso(
@@ -460,10 +465,18 @@ function parseLocalizedMeta(metaLine: string): Meta | null {
 	const head = metaLine.slice(0, dateStart);
 	const type = LOCALIZED_KINDS.find(([, words]) => words.test(head))?.[0];
 	if (!type) return null;
+	const page = head.match(LOCALIZED_PAGE) ?? head.match(CJK_PAGE);
+	const location = head.match(LOCALIZED_LOCATION)?.[1] ?? null;
+	// A number that is neither page nor location is a location in wording we
+	// don't know ("Pos. 760-62"). Importing without it would change the hash,
+	// and so duplicate the entry, once that wording is supported.
+	if (!location && /\d/.test(page ? head.replace(page[0], '') : head)) {
+		return null;
+	}
 	return {
 		type,
-		page: (head.match(LOCALIZED_PAGE) ?? head.match(CJK_PAGE))?.[1] ?? null,
-		location: head.match(LOCALIZED_LOCATION)?.[1] ?? null,
+		page: page?.[1] ?? null,
+		location,
 		addedAt: parseLocalizedDate(metaLine.slice(dateStart + 1)),
 	};
 }

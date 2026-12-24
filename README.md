@@ -48,7 +48,7 @@ Four differences, each a consequence of the design goals above rather than a fea
 
 1. Plug the Kindle in with a USB cable. If the Kindle shows a "connect to computer" prompt, tap to accept it.
 2. **Right away**, click the book icon in Obsidian's left sidebar (Kindles quietly disconnect themselves a minute or so after being plugged in — if you waited too long, unplug, replug, and click again).
-3. A notification tells you what happened: "added N clippings across M books", or "nothing new". If a book's note can't be written, it says which, syncs the other books, and retries that one next time. That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
+3. A notification tells you what happened: "added N clippings across M books", or "nothing new". If a book's note can't be written, it says which, syncs the other books, and retries that one next time. If some entries are in a language or format the plugin can't read, it says how many (see [Unrecognized entries](#unrecognized-entries)). That's it — new highlights are appended to each book's note; everything you've edited or deleted in those notes is left alone.
 
 ## Setup
 

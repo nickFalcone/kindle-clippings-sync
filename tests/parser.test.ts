@@ -625,6 +625,38 @@ describe('parseClippings — other Kindle languages', () => {
 		expect(c!.addedAt).toBeNull();
 	});
 
+	it.each([
+		'- Markierung auf Seite 50 | Pos. 760-62 | Hinzugefügt am Montag, 20. August 2012 um 10:31 Uhr',
+		'- Seu destaque na página 49 | localização 494-495 | Adicionado: sexta-feira, 13 de novembro de 2026 10:00:00',
+		'- La tua nota a pagina 5 | Aggiunto in data lunedì 1 gennaio 2024 11:00:00',
+	])('reports instead of half-reading: %s', (meta) => {
+		expect(parseClippings(localized(meta))).toEqual([]);
+		expect(countUnrecognized(localized(meta))).toBe(1);
+	});
+
+	it.each([
+		'- Ihre Markierung auf Seite 12-13 | Hinzugefügt am Montag, 4. März 2024 10:11:12',
+		'- 您在第 12-13 页的标注 | 添加于 2024年3月4日星期一 上午10:11:12',
+	])('keeps a page range whole: %s', (meta) => {
+		expect(parseClippings(localized(meta))[0]).toMatchObject({
+			page: '12-13',
+			location: null,
+			addedAt: '2024-03-04T10:11:12',
+		});
+	});
+
+	it.each([
+		['Añadido el lunes, 1 de enero de 2024 7:31:41 PM', '2024-01-01T19:31:41'],
+		['Añadido el lunes, 1 de enero de 2024 12:31:41 a. m.', '2024-01-01T00:31:41'],
+		['Ajouté le dimanche 1er janvier 2017 21:42:05', '2017-01-01T21:42:05'],
+		['添加于 2023年5月19日下午1:11:48', '2023-05-19T13:11:48'],
+	])('reads the date variant %s', (date, addedAt) => {
+		const [c] = parseClippings(
+			localized(`- Tu subrayado en la página 10 | posición 150-160 | ${date}`),
+		);
+		expect(c!.addedAt).toBe(addedAt);
+	});
+
 	it('reads 12 AM as midnight and 12 PM as noon in Chinese', () => {
 		const dates = ['上午', '下午'].map(
 			(marker) =>
