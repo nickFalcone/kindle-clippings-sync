@@ -1,5 +1,7 @@
+import { existsSync } from 'fs';
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import KindleClippingsSyncPlugin from './main';
+import { findStandardHelper, hasStandardHelper } from './standardHelper';
 
 export interface KindleClippingsSettings {
 	/** Absolute path to My Clippings.txt on the mounted Kindle (or a copy). */
@@ -96,6 +98,19 @@ export class KindleClippingsSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+
+		if (hasStandardHelper(this.plugin.hostPlatform)) {
+			new Setting(containerEl)
+				.setName('USB helper')
+				.setDesc(
+					'Once you have installed the helper from the setup section of the README, this fills in the clippings path and pre-sync command below, if they are empty.',
+				)
+				.addButton((button) =>
+					button
+						.setButtonText('Use standard helper')
+						.onClick(() => void this.useStandardHelper()),
+				);
+		}
 
 		new Setting(containerEl)
 			.setName('Path to My Clippings.txt')
@@ -232,5 +247,46 @@ export class KindleClippingsSettingTab extends PluginSettingTab {
 					.setCta()
 					.onClick(() => void this.plugin.syncClippings()),
 			);
+	}
+
+	/**
+	 * Fills only empty fields, and never touches approvedPreSyncCommand: the
+	 * user must still confirm the command on the first sync.
+	 */
+	private async useStandardHelper(): Promise<void> {
+		const helper = findStandardHelper(this.plugin.hostPlatform, existsSync);
+		if (!helper) {
+			new Notice(
+				'USB helper not found, so nothing was changed. Install it first: see the setup section of the plugin README.',
+			);
+			return;
+		}
+
+		const { settings } = this.plugin;
+		const filled: string[] = [];
+		const kept: string[] = [];
+		const fields = [
+			['clippingsPath', 'Path to My Clippings.txt'],
+			['preSyncCommand', 'Pre-sync command'],
+		] as const;
+		for (const [key, label] of fields) {
+			if (settings[key].trim()) {
+				kept.push(label);
+			} else {
+				settings[key] = helper[key];
+				filled.push(label);
+			}
+		}
+
+		if (filled.length) await this.plugin.saveSettings();
+		const message: string[] = [];
+		if (filled.length) message.push(`Filled in: ${filled.join(', ')}.`);
+		if (kept.length) {
+			message.push(
+				`Left unchanged: ${kept.join(', ')}. Clear a field first to use the standard value.`,
+			);
+		}
+		new Notice(message.join(' '));
+		this.display();
 	}
 }
