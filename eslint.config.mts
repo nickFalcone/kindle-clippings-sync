@@ -8,6 +8,7 @@ export default defineConfig(
 	globalIgnores([
 		'node_modules',
 		'dist',
+		'.claude',
 		'esbuild.config.mjs',
 		'version-bump.mjs',
 		'scripts/bench-parser.mjs',
