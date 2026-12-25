@@ -496,3 +496,46 @@ describe('highlight styles', () => {
 		);
 	});
 });
+
+describe('highlight style edge cases', () => {
+	it.each(['quote', 'callout'] as const)(
+		'keeps a highlight without text as a bullet in %s style',
+		(style) => {
+			const empty = makeClipping({ text: '' });
+			expect(renderClipping(empty, style)).toBe(renderClipping(empty));
+		},
+	);
+
+	it('escapes a nested callout in quoted text', () => {
+		const tricky = makeClipping({ text: '> [!warning] careful' });
+		expect(renderClipping(tricky, 'quote')).toMatch(
+			/^> > \\\[!warning\] careful\n/,
+		);
+	});
+});
+
+describe('appendToNote — code fences', () => {
+	const added = makeClipping({ text: 'Another line.' });
+	const bullet = renderClipping(added);
+
+	it('does not end a section at a "#" line inside a fence', () => {
+		const note = '## Highlights\n\n```sh\n# comment\n```\n';
+		expect(appendToNote(note, [added])).toBe(
+			`## Highlights\n\n\`\`\`sh\n# comment\n\`\`\`\n${bullet}\n`,
+		);
+	});
+
+	it('ignores a section heading inside a fence', () => {
+		const note = '~~~\n## Highlights\n~~~\n';
+		expect(appendToNote(note, [added])).toBe(
+			`${note}\n## Highlights\n\n${bullet}\n`,
+		);
+	});
+
+	it('still finds headings after a fence that is never closed', () => {
+		const note = '```\n\n## Highlights\n';
+		expect(appendToNote(note, [added])).toBe(
+			`\`\`\`\n\n## Highlights\n\n${bullet}\n`,
+		);
+	});
+});

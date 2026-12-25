@@ -165,15 +165,16 @@ export function renderClipping(
 	if (clipping.type === 'bookmark') {
 		return `- ${TEMPLATE.bookmarkLabel}${suffix}`;
 	}
-	if (clipping.type === 'highlight' && style === 'callout') {
+	const styled = clipping.type === 'highlight' && clipping.text !== '';
+	if (styled && style === 'callout') {
 		const title = label ? ` ${label}` : '';
 		return blockquote(
 			`${TEMPLATE.calloutMarker}${title}\n${defuse(clipping.text)}`,
 		);
 	}
-	if (clipping.type === 'highlight' && style === 'quote') {
-		// A quote that opens with "[!" would be read as a callout.
-		const text = defuse(clipping.text).replace(/^\[!/, '\\[!');
+	if (styled && style === 'quote') {
+		// A quote that opens with "[!", nested or not, would be read as a callout.
+		const text = defuse(clipping.text).replace(/^([> \t]*)\[!/, '$1\\[!');
 		const attribution = label
 			? `\n\n${TEMPLATE.quoteAttribution} ${label}`
 			: '';
@@ -259,13 +260,38 @@ export function appendToNote(
 	return content;
 }
 
+/**
+ * Indexes of the lines in closed code fences, where "#" does not start a
+ * heading. A fence that is never closed hides nothing.
+ */
+function fencedLines(lines: string[]): Set<number> {
+	const fenced = new Set<number>();
+	let open = -1;
+	let marker = '';
+	lines.forEach((line, i) => {
+		const [, run, rest] = line.match(/^ {0,3}(`{3,}|~{3,})(.*)/) ?? [];
+		if (!run) return;
+		if (open === -1) {
+			open = i;
+			marker = run;
+		} else if (run.startsWith(marker) && rest!.trim() === '') {
+			for (let j = open; j <= i; j++) fenced.add(j);
+			open = -1;
+		}
+	});
+	return fenced;
+}
+
 function insertIntoSection(
 	content: string,
 	heading: string,
 	section: string,
 ): string {
 	const lines = content.split('\n');
-	const headingIdx = lines.findIndex((line) => line.trim() === heading);
+	const fenced = fencedLines(lines);
+	const headingIdx = lines.findIndex(
+		(line, i) => !fenced.has(i) && line.trim() === heading,
+	);
 	if (headingIdx === -1) {
 		// Section missing — append it at the end of the note.
 		const base = content.replace(/\n*$/, '');
@@ -274,7 +300,7 @@ function insertIntoSection(
 	// Section ends at the next heading (any level) or EOF.
 	let end = lines.length;
 	for (let i = headingIdx + 1; i < lines.length; i++) {
-		if (/^#{1,6}\s/.test(lines[i]!)) {
+		if (!fenced.has(i) && /^#{1,6}\s/.test(lines[i]!)) {
 			end = i;
 			break;
 		}
