@@ -2,6 +2,7 @@ import { existsSync } from 'fs';
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import KindleClippingsSyncPlugin from './main';
 import { findStandardHelper, hasStandardHelper } from './standardHelper';
+import { HighlightStyle } from './types';
 
 export interface KindleClippingsSettings {
 	/** Absolute path to My Clippings.txt on the mounted Kindle (or a copy). */
@@ -11,6 +12,8 @@ export interface KindleClippingsSettings {
 	includeNotes: boolean;
 	includeBookmarks: boolean;
 	includeTruncated: boolean;
+	/** How highlights with text are written. Applies to new content only. */
+	highlightStyle: HighlightStyle;
 	/**
 	 * Optional shell command run before each sync, e.g. a script that pulls
 	 * My Clippings.txt off an MTP-only Kindle. Sync aborts if it fails.
@@ -38,6 +41,7 @@ export const DEFAULT_SETTINGS: KindleClippingsSettings = {
 	includeNotes: true,
 	includeBookmarks: false,
 	includeTruncated: true,
+	highlightStyle: 'bullet',
 	preSyncCommand: '',
 	approvedPreSyncCommand: '',
 	bookAsinsPath: '',
@@ -162,6 +166,25 @@ export class KindleClippingsSettingTab extends PluginSettingTab {
 					.onChange(async (value) => {
 						this.plugin.settings.targetFolder =
 							value.trim() || DEFAULT_SETTINGS.targetFolder;
+						await this.plugin.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName('Highlight style')
+			.setDesc(
+				'How highlights are written. Applies only to highlights synced from now on; existing notes are never reformatted.',
+			)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({
+						bullet: 'Bullet',
+						quote: 'Quote',
+						callout: 'Callout',
+					})
+					.setValue(this.plugin.settings.highlightStyle)
+					.onChange(async (value) => {
+						this.plugin.settings.highlightStyle = value as HighlightStyle;
 						await this.plugin.saveSettings();
 					}),
 			);

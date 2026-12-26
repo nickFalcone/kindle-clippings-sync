@@ -192,6 +192,9 @@ export class Setting {
 	addToggle(_cb: (component: unknown) => unknown): this {
 		return this;
 	}
+	addDropdown(_cb: (component: unknown) => unknown): this {
+		return this;
+	}
 	addButton(cb: (component: ButtonStub) => unknown): this {
 		const button = new ButtonStub();
 		cb(button);

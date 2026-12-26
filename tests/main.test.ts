@@ -122,6 +122,18 @@ Kept together.
 		expect(app.vault.files.get(path)).toContain('- Kept together.');
 	});
 
+	it('writes the chosen highlight style to new and existing notes', async () => {
+		const { app, plugin } = await setup();
+		plugin.settings.highlightStyle = 'callout';
+		app.vault.folders.add('Reference/Books');
+		app.vault.files.set(KAHNEMAN, '## Highlights\n');
+
+		await plugin.syncClippings();
+
+		expect(app.vault.files.get(FAHRENHEIT)).toContain('> [!quote]');
+		expect(app.vault.files.get(KAHNEMAN)).toContain('> [!quote]');
+	});
+
 	it('refuses a target folder that climbs out with ..', async () => {
 		const { app, plugin } = await setup();
 		plugin.settings.targetFolder = 'Books/../../outside';

@@ -152,13 +152,39 @@ Now plug in your Kindle and click the book icon — see "Daily use" above.
 | USB helper | — | "Use standard helper" button: fills the clippings path and pre-sync command if they are empty and the helper from Step 2 is installed. Not shown on Linux. |
 | Path to `My Clippings.txt` | — | Text field + Browse button. **Per OS** — a Mac path is not used on Windows and vice versa. |
 | Book notes folder | `Reference/Books` | Created if missing. Shared across machines. |
+| Highlight style | Bullet | `Bullet`, `Quote` or `Callout` — see below. Applies only to highlights synced from now on; existing content is never reformatted. Shared. |
 | Include notes | on | Your own Kindle annotations. Shared. |
 | Include bookmarks | off | Bookmarks have no text. Shared. |
 | Include clipping-limit stubs | on | See "Clipping limit" below. Shared. |
 | Book ASINs file | empty | Optional manual JSON overrides (`bookKey` → ASIN). When unset, the plugin reads `device-asins.raw.json` beside the clippings file (written by `kindle-sync`). Per OS. |
 | Pre-sync command | empty | Optional shell command run before each sync (e.g. `kindle-sync` to pull the file off an MTP Kindle); sync aborts if it fails. Gated by a confirmation prompt — see below. **Per OS.** |
 
-The note template (headings, bullet format) lives in one place in code: `TEMPLATE` in `src/bookNoteWriter.ts`.
+### Highlight style
+
+**Bullet** (default)
+
+```markdown
+- It was a pleasure to burn. (Page 45, Location 810-812)
+```
+
+**Quote**
+
+```markdown
+> It was a pleasure to burn.
+>
+> — Page 45, Location 810-812
+```
+
+**Callout**
+
+```markdown
+> [!quote] Page 45, Location 810-812
+> It was a pleasure to burn.
+```
+
+The style applies only to highlights with text; notes, bookmarks and clipping-limit stubs stay bullets. Changing it re-imports nothing.
+
+Headings and the other formatting are not settings. They live in one place in code: `TEMPLATE` in `src/bookNoteWriter.ts`.
 
 ### Security & privacy disclosures
 
@@ -197,7 +223,7 @@ The parser (`src/parser.ts`, pure function, fully unit-tested) bakes in these ob
 - The last parenthetical on the book line is the author string; it's normalized to a list by splitting on `;`, `&`, and `and`, flipping a single `Last, First` comma.
 - Page (`on page 92`) is optional; many ebooks only have `at location 1406-1407`. Location may be a range or a single number and is stored as written.
 - Two English date formats are recognized: `26 March 2016 14:59:39` (international) and `December 30, 2015 7:31:41 PM` (US), plus one format for each other language. Anything else fails soft — `addedAt` is null. The parser never throws on malformed entries; it skips them.
-- Multi-line (paragraph) highlight bodies are preserved and rendered as an indented single bullet.
+- Multi-line (paragraph) highlight bodies are preserved and rendered as one indented bullet, or one blockquote in the quote and callout styles.
 - A leading UTF-8 BOM and CRLF line endings are both handled (both vary across Kindle firmware).
 - **Clipping limit:** for DRM-limited books Kindle writes `<You have reached the clipping limit for this item>` instead of the text. These are surfaced as a visible `**[Clipping limit reached — …]**` stub bullet (toggleable), never silently dropped. The message is recognized only in English; in other languages it is imported as ordinary text.
 - **Duplicates & edit drafts:** the file is append-only on-device — exact duplicates are deduped by hash of `(book key, location, type, text)`. Beyond that (confirmed on a real Paperwhite): *resizing a highlight's boundaries or editing a note appends a new entry per adjustment*, with overlapping location ranges — the file journals every intermediate draft, while the device shows only the final state. The parser drops a highlight when a newer one in the same book has an overlapping (or touching) location range **and** related text: the newer contains the older, the older contains a newer one of at least 10 characters, or the end of one matches the start of the other for at least 10 characters. A highlight trimmed to under 10 characters therefore leaves its longer draft behind. Overlap alone is not enough, because locations are coarse and separate highlights often share a boundary. Notes, bookmarks and clipping-limit stubs collapse by overlapping location alone, and a stub never displaces a highlight that has text. "Newer" goes by timestamp, falling back to file order. The trade-off: a draft whose text no longer matches is kept, giving you an extra bullet rather than a lost highlight. Highlights that an earlier version wrongly dropped are appended on your next sync. That first sync after upgrading may also append some old drafts that earlier versions had hidden; delete any you don't want.
