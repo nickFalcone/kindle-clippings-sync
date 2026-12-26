@@ -19,6 +19,8 @@ interface Drive {
 	/** Device parent of each physical disk behind the volume. */
 	parents: string[];
 	file?: string;
+	/** Path on the drive to replace with a link to a folder holding the file. */
+	link?: 'documents' | 'documents\\My Clippings.txt';
 	fail?:
 		| 'no-partition'
 		| 'no-disk'
@@ -154,6 +156,24 @@ describe.skipIf(!hasPowerShell).concurrent('kindle-sync.ps1', { timeout: 60_000 
 
 		it('rejects a volume only partly on an Amazon disk', async () => {
 			expectRejected(await run({ drives: [drive({ parents: [AMAZON, STICK] })] }));
+		});
+
+		// A link can lead to a network share, and following it signs in there. The
+		// notice would show that the file was found through the link.
+		it.each(['documents', 'documents\\My Clippings.txt'] as const)(
+			'does not follow a link on a USB stick: %s',
+			async (link) => {
+				const result = await run({ drives: [drive({ link })] });
+				expectRejected(result);
+				expect(result.stderr).not.toContain('ignoring K:');
+			},
+		);
+
+		it('does not follow a link on an Amazon drive', async () => {
+			const result = await run({ drives: [drive({ parents: [AMAZON], link: 'documents' })] });
+			expect(result.stderr).toContain("'My Clippings.txt' not found on device");
+			expect(result.dest).toBe('previous copy');
+			expect(result.code).toBe(1);
 		});
 
 		it('does not match the vendor ID elsewhere in the parent ID', async () => {
