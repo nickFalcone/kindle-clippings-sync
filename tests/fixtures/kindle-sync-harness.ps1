@@ -101,6 +101,15 @@ try {
 		if ($drive.file) {
 			[System.IO.File]::WriteAllText((Join-Path $root 'documents\My Clippings.txt'), $drive.file)
 		}
+		if ($drive.link) {
+			# A junction, because creating a symbolic link needs admin rights.
+			$link = Join-Path $root $drive.link
+			$target = Join-Path $work "target-$letter"
+			New-Item -ItemType Directory -Path $target | Out-Null
+			[System.IO.File]::WriteAllText((Join-Path $target 'My Clippings.txt'), $drive.file)
+			Remove-Item -LiteralPath $link -Recurse -Force
+			New-Item -ItemType Junction -Path $link -Target $target | Out-Null
+		}
 		New-PSDrive -Name $letter -PSProvider FileSystem -Root $root -Scope Global | Out-Null
 	}
 	$dest = Join-Path $work 'out\My Clippings.txt'

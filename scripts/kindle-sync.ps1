@@ -90,6 +90,23 @@ function Test-AmazonPortableDevice($Item) {
 	}
 }
 
+# True if the file is on the drive itself, not behind a link. Following a link to
+# a network share signs in there as the current user, so each part of the path is
+# checked before the next one is looked up through it.
+function Test-UnlinkedFile([string]$Drive, [string]$RelativePath) {
+	$path = $Drive
+	foreach ($part in $RelativePath.Split('\')) {
+		$path = "$path\$part"
+		try {
+			$item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+		} catch {
+			return $false
+		}
+		if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+	}
+	return $true
+}
+
 $script:Ignored = @{}
 
 # Returns Found (an Amazon drive is present) and Clippings (path, or $null).
@@ -105,7 +122,7 @@ function Find-MassStorageClippings {
 		$clippings = $null
 		foreach ($rel in @('documents\My Clippings.txt', 'My Clippings.txt')) {
 			$candidate = "$($disk.DeviceID)\$rel"
-			if (Test-Path -LiteralPath $candidate -ErrorAction SilentlyContinue) {
+			if (Test-UnlinkedFile $disk.DeviceID $rel) {
 				$clippings = $candidate
 				break
 			}
