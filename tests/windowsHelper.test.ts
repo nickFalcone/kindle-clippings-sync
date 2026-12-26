@@ -21,6 +21,8 @@ interface Drive {
 	file?: string;
 	/** Path on the drive to replace with a link to a folder holding the file. */
 	link?: 'documents' | 'documents\\My Clippings.txt';
+	/** Holds a folder named My Clippings.txt instead of the file. */
+	folder?: boolean;
 	fail?:
 		| 'no-partition'
 		| 'no-disk'
@@ -35,11 +37,15 @@ interface ShellItem {
 	path: string;
 	fs: boolean;
 	file?: string;
+	/** Holds a folder named My Clippings.txt; an 'unreported' one is not listed as a folder. */
+	folder?: 'reported' | 'unreported';
 }
 
 interface Scenario {
 	drives?: Drive[];
 	items?: ShellItem[];
+	/** What is at the destination before the run; a previous copy by default. */
+	dest?: 'absent' | 'folder';
 }
 
 const THIS_PC = '::{20D04FE0-3AEA-1069-A2D8-08002B30309D}';
@@ -77,12 +83,15 @@ const script = hasPowerShell ? windowsPath('../scripts/kindle-sync.ps1') : '';
 
 interface Result {
 	code: number;
-	dest: string;
+	/** Content of the destination, or null if it is not a file. */
+	dest: string | null;
+	/** Names of everything under the output folder; folders end in a backslash. */
+	left: string[];
 	stderr: string;
 }
 
-function run({ drives = [], items = [] }: Scenario): Promise<Result> {
-	const scenario = Buffer.from(JSON.stringify({ drives, items })).toString('base64');
+function run({ drives = [], items = [], dest }: Scenario): Promise<Result> {
+	const scenario = Buffer.from(JSON.stringify({ drives, items, dest })).toString('base64');
 	const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', harness];
 	args.push('-Script', script, '-ScenarioBase64', scenario);
 	return new Promise((resolve, reject) => {
@@ -230,6 +239,51 @@ describe.skipIf(!hasPowerShell).concurrent('kindle-sync.ps1', { timeout: 60_000 
 				}),
 				'from kindle',
 			);
+		});
+	});
+
+	describe('a folder named My Clippings.txt', () => {
+		const folderDrive = drive({ parents: [AMAZON], file: undefined, folder: true });
+
+		it.each<[string, Scenario]>([
+			['MTP', { items: [kindle({ file: undefined, folder: 'reported' })] }],
+			['drive letter', { drives: [folderDrive] }],
+		])('is not installed as the clippings file: %s', async (_label, scenario) => {
+			const result = await run({ ...scenario, dest: 'absent' });
+			expect(result.stderr).toContain("'My Clippings.txt' not found on device");
+			expect(result.left).toEqual([]);
+			expect(result.code).toBe(1);
+		});
+
+		it('is not installed when MTP lists it as a file', async () => {
+			const result = await run({
+				items: [kindle({ file: undefined, folder: 'unreported' })],
+				dest: 'absent',
+			});
+			expect(result.stderr).toContain('MTP copy did not produce a file');
+			expect(result.left).toEqual([]);
+			expect(result.code).toBe(1);
+		});
+
+		it('is passed over for the file on the same device', async () => {
+			expectImported(
+				await run({ items: [kindle({ folder: 'reported' })], dest: 'absent' }),
+				'from kindle',
+			);
+		});
+
+		it('is passed over on a drive for the MTP Kindle that has the file', async () => {
+			expectImported(
+				await run({ drives: [folderDrive], items: [kindle()], dest: 'absent' }),
+				'from kindle',
+			);
+		});
+
+		it('is reported when it is already at the destination', async () => {
+			const result = await run({ items: [kindle()], dest: 'folder' });
+			expect(result.stderr).toContain('is a folder, not a file');
+			expect(result.left).toEqual(['My Clippings.txt\\']);
+			expect(result.code).toBe(1);
 		});
 	});
 });

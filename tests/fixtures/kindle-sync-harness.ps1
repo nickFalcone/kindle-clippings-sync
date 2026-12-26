@@ -75,13 +75,18 @@ function New-Object {
 			$dir = [pscustomobject]@{ Dir = $Target }
 			$dir | Add-Member ScriptMethod CopyHere {
 				param($Item, $Flags)
-				[System.IO.File]::WriteAllText((Join-Path $this.Dir $Item.Name), $Item.Content)
+				$target = Join-Path $this.Dir $Item.Name
+				if ($null -eq $Item.Content) { New-Item -ItemType Directory -Path $target | Out-Null }
+				else { [System.IO.File]::WriteAllText($target, $Item.Content) }
 			}
 			return $dir
 		}
 		$items = @(foreach ($entry in @($global:Scenario.items)) {
 			$docs = @()
-			if ($entry.file) { $docs = @(New-FakeItem 'My Clippings.txt' '' $false $null $entry.file) }
+			# The folder comes first, so the search meets it before the file.
+			if ($entry.folder -eq 'reported') { $docs += New-FakeItem 'My Clippings.txt' '' $false @() $null }
+			if ($entry.folder -eq 'unreported') { $docs += New-FakeItem 'My Clippings.txt' '' $false $null $null }
+			if ($entry.file) { $docs += New-FakeItem 'My Clippings.txt' '' $false $null $entry.file }
 			$documents = New-FakeItem 'documents' '' $entry.fs $docs $null
 			New-FakeItem $entry.name $entry.path $entry.fs @($documents) $null
 		})
@@ -110,18 +115,31 @@ try {
 			Remove-Item -LiteralPath $link -Recurse -Force
 			New-Item -ItemType Junction -Path $link -Target $target | Out-Null
 		}
+		if ($drive.folder) {
+			New-Item -ItemType Directory -Path (Join-Path $root 'documents\My Clippings.txt') | Out-Null
+		}
 		New-PSDrive -Name $letter -PSProvider FileSystem -Root $root -Scope Global | Out-Null
 	}
 	$dest = Join-Path $work 'out\My Clippings.txt'
-	New-Item -ItemType Directory -Path (Split-Path -Parent $dest) | Out-Null
-	[System.IO.File]::WriteAllText($dest, 'previous copy')
+	$out = Split-Path -Parent $dest
+	New-Item -ItemType Directory -Path $out | Out-Null
+	switch ($global:Scenario.dest) {
+		'absent' { }
+		'folder' { New-Item -ItemType Directory -Path $dest | Out-Null }
+		default { [System.IO.File]::WriteAllText($dest, 'previous copy') }
+	}
 	$env:KINDLE_CLIPPINGS_DEST = $dest
 	$env:KINDLE_DEVICE_ASINS_DEST = $null
 
 	$global:LASTEXITCODE = 0
 	& $Script
 	$code = $LASTEXITCODE
-	$result = @{ code = $code; dest = [System.IO.File]::ReadAllText($dest) }
+	$content = if (Test-Path -LiteralPath $dest -PathType Leaf) { [System.IO.File]::ReadAllText($dest) } else { $null }
+	# Every name under the output folder, with a trailing backslash on folders.
+	$left = @(Get-ChildItem -LiteralPath $out -Recurse -Force | ForEach-Object {
+		if ($_.PSIsContainer) { $_.Name + '\' } else { $_.Name }
+	})
+	$result = @{ code = $code; dest = $content; left = $left }
 	[Console]::Out.WriteLine('RESULT:' + ($result | ConvertTo-Json -Compress))
 } finally {
 	Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
