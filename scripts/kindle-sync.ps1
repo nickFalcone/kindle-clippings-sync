@@ -64,6 +64,13 @@ function ConvertTo-AsinsJson($Entries) {
 # A source is trusted only if its USB vendor ID is Amazon's (1949), never for its
 # name or contents. Any failed or empty lookup rejects it. Hardware that fakes
 # the vendor ID is still accepted.
+#
+# Fire tablets and phones carry that vendor ID too, but any app on them can write
+# the file, so they are refused, by USB product ID (which an app cannot change)
+# and by the Android folder on their storage. The public USB ID list has Fire
+# devices at 0006, 0008, 000a, 0331 and 0800, and Kindles at 0002 and 0004. Some
+# Kindles that mount as a drive may use other low IDs, so only the listed Fire
+# IDs are refused here.
 function Test-AmazonDrive($Disk) {
 	try {
 		$drives = @($Disk |
@@ -72,9 +79,9 @@ function Test-AmazonDrive($Disk) {
 		if ($drives.Count -eq 0) { return $false }
 		foreach ($drive in $drives) {
 			$parent = (Get-PnpDeviceProperty -InstanceId $drive.PNPDeviceID -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data
-			if ($parent -notmatch '^USB\\VID_1949&') { return $false }
+			if ($parent -notmatch '^USB\\VID_1949&(?!PID_(0006|0008|000A|0331|0800))') { return $false }
 		}
-		return $true
+		return -not (Test-Path -LiteralPath "$($Disk.DeviceID)\Android" -PathType Container -ErrorAction Stop)
 	} catch {
 		return $false
 	}
@@ -152,17 +159,29 @@ function Get-ShellFolderItems($FolderItem) {
 	}
 }
 
-# Finds a file only: the device could hold a folder with the wanted name.
-function Find-NamedChild($FolderItem, [string]$Wanted, [int]$Depth) {
-	if ($Depth -lt 0 -or $null -eq $FolderItem) { return $null }
-	foreach ($child in (Get-ShellFolderItems $FolderItem)) {
-		if ($child.Name -eq $Wanted -and -not $child.IsFolder) { return $child }
-		try {
-			if ($child.IsFolder) {
-				$found = Find-NamedChild $child $Wanted ($Depth - 1)
-				if ($null -ne $found) { return $found }
+# See Test-AmazonDrive. An MTP Kindle Paperwhite reports 9981, so over MTP every
+# ID from 0005 to 0fff is taken to be a Fire device, listed or not.
+function Test-FirePortableDevice($Item) {
+	if ($Item.Path -match 'usb#vid_1949&pid_0(?!00[0-4])') { return $true }
+	foreach ($storage in (Get-ShellFolderItems $Item)) {
+		foreach ($child in (Get-ShellFolderItems $storage)) {
+			if ($child.Name -eq 'Android' -and $child.IsFolder) { return $true }
+		}
+	}
+	return $false
+}
+
+# Only <storage>\documents counts, as in mtp-pull.c: that is where a Kindle keeps
+# the file. Case matters: "Documents" is Android's folder.
+# The device could also hold a folder named My Clippings.txt.
+function Find-DeviceClippings($Device) {
+	foreach ($storage in (Get-ShellFolderItems $Device)) {
+		foreach ($folder in (Get-ShellFolderItems $storage)) {
+			if ($folder.Name -cne 'documents') { continue }
+			foreach ($child in (Get-ShellFolderItems $folder)) {
+				if ($child.Name -eq 'My Clippings.txt' -and -not $child.IsFolder) { return $child }
 			}
-		} catch { }
+		}
 	}
 	return $null
 }
@@ -185,17 +204,25 @@ function Add-AsinsFromFolder($FolderItem, [int]$Depth, $Into) {
 	}
 }
 
-# Returns Device and Clippings, preferring an Amazon device that holds the file:
-# a Kindle may be connected alongside a charging Fire tablet.
+# Returns Device and Clippings: the first Kindle that holds the file. One may be
+# connected alongside a charging Fire tablet.
 function Find-KindlePortableDevice($Shell) {
 	$result = @{ Device = $null; Clippings = $null }
 	$computer = $Shell.NameSpace(17)
 	if ($null -eq $computer) { return $result }
 	foreach ($item in @($computer.Items())) {
 		if (-not (Test-AmazonPortableDevice $item)) { continue }
+		$clippings = Find-DeviceClippings $item
+		if (Test-FirePortableDevice $item) {
+			if ($null -ne $clippings -and -not $script:Ignored[$item.Path]) {
+				$script:Ignored[$item.Path] = $true
+				[Console]::Error.WriteLine("kindle-sync: ignoring My Clippings.txt on $($item.Name) - it looks like a Fire tablet or phone, not a Kindle")
+			}
+			continue
+		}
 		$result.Device = $item
-		$result.Clippings = Find-NamedChild $item 'My Clippings.txt' 4
-		if ($null -ne $result.Clippings) { return $result }
+		$result.Clippings = $clippings
+		if ($null -ne $clippings) { return $result }
 	}
 	return $result
 }
@@ -274,7 +301,7 @@ function Invoke-Pull([string]$Dest, [string]$AsinsDest) {
 	if ($null -eq $clippings) {
 		Die "'My Clippings.txt' not found on device"
 	}
-	Write-Host "Fetching My Clippings.txt from the Kindle (MTP)..."
+	Write-Host "Fetching My Clippings.txt from $($kindle.Name) (MTP)..."
 	Copy-MtpItemToFile $shell $clippings $Dest
 
 	$asinMap = @{}

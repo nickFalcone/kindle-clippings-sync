@@ -23,6 +23,8 @@ interface Drive {
 	link?: 'documents' | 'documents\\My Clippings.txt';
 	/** Holds a folder named My Clippings.txt instead of the file. */
 	folder?: boolean;
+	/** Has an `Android` folder at its root. */
+	android?: boolean;
 	fail?:
 		| 'no-partition'
 		| 'no-disk'
@@ -39,6 +41,10 @@ interface ShellItem {
 	file?: string;
 	/** Holds a folder named My Clippings.txt; an 'unreported' one is not listed as a folder. */
 	folder?: 'reported' | 'unreported';
+	/** Where on the internal storage the file is; default `documents`. */
+	location?: string;
+	/** The storage with an `Android` folder at its root. */
+	android?: 'Internal Storage' | 'SD Card';
 }
 
 interface Scenario {
@@ -51,15 +57,22 @@ interface Scenario {
 const THIS_PC = '::{20D04FE0-3AEA-1069-A2D8-08002B30309D}';
 const WPD = '{6ac27878-a6fa-4155-ba85-f98f491d4f33}';
 const AMAZON = 'USB\\VID_1949&PID_0004\\SERIAL';
+const FIRST_FIRE = 'USB\\VID_1949&PID_0006\\SERIAL';
 const STICK = 'USB\\VID_0951&PID_1666\\SERIAL';
+
+const amazonPath = (pid: string) =>
+	`${THIS_PC}\\\\\\?\\usb#vid_1949&pid_${pid}#serial#${WPD}`;
 
 const kindle = (over: Partial<ShellItem> = {}): ShellItem => ({
 	name: 'Kindle Paperwhite',
-	path: `${THIS_PC}\\\\\\?\\usb#vid_1949&pid_9981#serial#${WPD}`,
+	path: amazonPath('9981'),
 	fs: false,
 	file: 'from kindle',
 	...over,
 });
+
+const tablet = (over: Partial<ShellItem> = {}): ShellItem =>
+	kindle({ name: 'Fire HD', path: amazonPath('0331'), file: 'from tablet', ...over });
 
 const drive = (over: Partial<Drive> = {}): Drive => ({
 	id: 'K:',
@@ -87,6 +100,7 @@ interface Result {
 	dest: string | null;
 	/** Names of everything under the output folder; folders end in a backslash. */
 	left: string[];
+	stdout: string;
 	stderr: string;
 }
 
@@ -101,8 +115,8 @@ function run({ drives = [], items = [], dest }: Scenario): Promise<Result> {
 				reject(new Error(`harness failed:\n${stdout}\n${stderr}`));
 				return;
 			}
-			const result = JSON.parse(line.slice('RESULT:'.length)) as Omit<Result, 'stderr'>;
-			resolve({ ...result, stderr });
+			const result = JSON.parse(line.slice('RESULT:'.length)) as Omit<Result, 'stdout' | 'stderr'>;
+			resolve({ ...result, stdout, stderr });
 		});
 	});
 }
@@ -211,6 +225,57 @@ describe.skipIf(!hasPowerShell).concurrent('kindle-sync.ps1', { timeout: 60_000 
 		])('rejects %s named Kindle and holding the file', async (_label, over) => {
 			expectRejected(await run({ items: [kindle({ name: 'Kindle', ...over })] }));
 		});
+	});
+
+	describe('Fire tablets holding the file', () => {
+		it.each<[string, ShellItem]>([
+			['product ID', tablet()],
+			['unlisted product ID', tablet({ path: amazonPath('0abc') })],
+			['Android folder', tablet({ path: amazonPath('9999'), android: 'Internal Storage' })],
+			['Android folder on a card', tablet({ path: amazonPath('9999'), android: 'SD Card' })],
+		])('rejects an MTP tablet by its %s and says so once', async (_label, item) => {
+			const result = await run({ items: [item] });
+			expectRejected(result);
+			expect(result.stderr.match(/ignoring My Clippings.txt on Fire HD/g)).toHaveLength(1);
+		});
+
+		it.each<[string, Partial<Drive>]>([
+			['product ID', { parents: [FIRST_FIRE] }],
+			['Android folder', { parents: [AMAZON], android: true }],
+		])('rejects a tablet with a drive letter by its %s', async (_label, over) => {
+			const result = await run({ drives: [drive(over)] });
+			expectRejected(result);
+			expect(result.stderr).toContain('ignoring K:');
+		});
+
+		it('skips the tablets for the Kindle listed after them', async () => {
+			expectImported(
+				await run({ drives: [drive({ parents: [FIRST_FIRE] })], items: [tablet(), kindle()] }),
+				'from kindle',
+			);
+		});
+	});
+
+	it.each(['Documents', 'Download', 'Download\\documents'])(
+		'ignores a file in %s on an MTP device',
+		async (location) => {
+			const result = await run({ items: [kindle({ location })] });
+			expect(result.stderr).toContain("'My Clippings.txt' not found on device");
+			expect(result.dest).toBe('previous copy');
+			expect(result.code).toBe(1);
+		},
+	);
+
+	it('imports from the first of two Kindles holding the file and names it', async () => {
+		const result = await run({
+			items: [kindle({ name: 'Bedside', file: 'from first' }), kindle({ file: 'from second' })],
+		});
+		expectImported(result, 'from first');
+		expect(result.stdout).toContain('Fetching My Clippings.txt from Bedside (MTP)');
+	});
+
+	it('imports from an MTP Kindle with a product ID that Kindles use as a drive', async () => {
+		expectImported(await run({ items: [kindle({ path: amazonPath('0004') })] }), 'from kindle');
 	});
 
 	describe('Amazon devices without the file', () => {

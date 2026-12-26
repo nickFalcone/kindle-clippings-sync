@@ -87,8 +87,18 @@ function New-Object {
 			if ($entry.folder -eq 'reported') { $docs += New-FakeItem 'My Clippings.txt' '' $false @() $null }
 			if ($entry.folder -eq 'unreported') { $docs += New-FakeItem 'My Clippings.txt' '' $false $null $null }
 			if ($entry.file) { $docs += New-FakeItem 'My Clippings.txt' '' $false $null $entry.file }
-			$documents = New-FakeItem 'documents' '' $entry.fs $docs $null
-			New-FakeItem $entry.name $entry.path $entry.fs @($documents) $null
+			$tree = $docs
+			$folders = if ($entry.location) { $entry.location.Split('\') } else { @('documents') }
+			for ($i = @($folders).Count - 1; $i -ge 0; $i--) {
+				$tree = @(New-FakeItem @($folders)[$i] '' $entry.fs $tree $null)
+			}
+			$storages = @(foreach ($name in @('Internal Storage', 'SD Card')) {
+				$children = @()
+				if ($entry.android -eq $name) { $children += New-FakeItem 'Android' '' $entry.fs @() $null }
+				if ($name -eq 'Internal Storage') { $children += $tree }
+				New-FakeItem $name '' $entry.fs $children $null
+			})
+			New-FakeItem $entry.name $entry.path $entry.fs $storages $null
 		})
 		$computer = [pscustomobject]@{ Children = $items }
 		$computer | Add-Member ScriptMethod Items { $this.Children }
@@ -118,6 +128,7 @@ try {
 		if ($drive.folder) {
 			New-Item -ItemType Directory -Path (Join-Path $root 'documents\My Clippings.txt') | Out-Null
 		}
+		if ($drive.android) { New-Item -ItemType Directory -Path (Join-Path $root 'Android') | Out-Null }
 		New-PSDrive -Name $letter -PSProvider FileSystem -Root $root -Scope Global | Out-Null
 	}
 	$dest = Join-Path $work 'out\My Clippings.txt'

@@ -4,6 +4,6 @@ Modern Kindles (firmware 5.16.2+) use MTP; macOS can't mount them. `mtp-pull.c` 
 
 Windows: `kindle-sync.ps1` / `kindle-sync.cmd` do the same pull via drive-letter mass storage if present, otherwise Shell.Application MTP. Install with `scripts/install-windows.sh` (WSL) or `scripts/install-windows.ps1`. Default dest is `%USERPROFILE%\Kindle\My Clippings.txt`. The plugin stores that path and the pre-sync command per OS in `data.json` (`settings.platforms`) so a shared vault does not clobber the Mac helper.
 
-The helper trusts a source only by its USB vendor ID (`1949`), never by name or contents; the MTP path match is anchored because network devices under This PC choose part of their own path.
+The helper trusts a source only by its USB vendor ID (`1949`), never by name or contents, and refuses Fire tablets and phones (by product ID or an `Android` folder), where any app can write the file; the MTP path match is anchored because network devices under This PC choose part of their own path.
 
 Both `install-macos.sh` and `install-windows.ps1` are also run straight from GitHub (`curl`/`irm | iex`, see README), so they must work without a script path or sibling files, and changes take effect for users as soon as they reach `main`. The Windows one runs in the user's own session: no `exit`, no leaked variables. The macOS one must not write through a `kindle-sync` symlink, which points at a developer's clone. The settings values they print must match `src/standardHelper.ts`. The plugin itself must never run them.
