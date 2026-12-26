@@ -104,7 +104,8 @@ function Test-UnlinkedFile([string]$Drive, [string]$RelativePath) {
 		}
 		if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
 	}
-	return $true
+	# The drive could hold a folder with the wanted name.
+	return -not $item.PSIsContainer
 }
 
 $script:Ignored = @{}
@@ -151,10 +152,11 @@ function Get-ShellFolderItems($FolderItem) {
 	}
 }
 
+# Finds a file only: the device could hold a folder with the wanted name.
 function Find-NamedChild($FolderItem, [string]$Wanted, [int]$Depth) {
 	if ($Depth -lt 0 -or $null -eq $FolderItem) { return $null }
 	foreach ($child in (Get-ShellFolderItems $FolderItem)) {
-		if ($child.Name -eq $Wanted) { return $child }
+		if ($child.Name -eq $Wanted -and -not $child.IsFolder) { return $child }
 		try {
 			if ($child.IsFolder) {
 				$found = Find-NamedChild $child $Wanted ($Depth - 1)
@@ -223,7 +225,7 @@ function Copy-MtpItemToFile($Shell, $Item, [string]$DestFile) {
 				$lastSize = $size
 			}
 		}
-		if (-not (Test-Path -LiteralPath $staged)) {
+		if (-not (Test-Path -LiteralPath $staged -PathType Leaf)) {
 			Die 'MTP copy did not produce a file - unplug/replug the Kindle, tap its connect prompt, and retry'
 		}
 		if ((Get-Item -LiteralPath $staged).Length -le 0) {
@@ -236,7 +238,7 @@ function Copy-MtpItemToFile($Shell, $Item, [string]$DestFile) {
 }
 
 function Copy-LocalFile([string]$Source, [string]$DestFile) {
-	if (-not (Test-Path -LiteralPath $Source)) { Die "source disappeared: $Source" }
+	if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) { Die "source disappeared: $Source" }
 	$size = (Get-Item -LiteralPath $Source).Length
 	if ($size -le 0) { Die 'fetched an empty file - replug and retry' }
 	$destDir = Split-Path -Parent $DestFile
@@ -283,6 +285,10 @@ function Invoke-Pull([string]$Dest, [string]$AsinsDest) {
 $dest = Get-ClippingsDest
 $asinsDest = Get-AsinsDest $dest
 $destDir = Split-Path -Parent $dest
+# Move-Item would put the fetched file inside the folder and report success.
+if (Test-Path -LiteralPath $dest -PathType Container) {
+	Die "$dest is a folder, not a file - remove it and retry"
+}
 if (-not (Test-Path -LiteralPath $destDir)) {
 	New-Item -ItemType Directory -Path $destDir | Out-Null
 }
@@ -301,7 +307,7 @@ try {
 	}
 }
 
-if (-not $pulled -or -not (Test-Path -LiteralPath $dest)) {
+if (-not $pulled -or -not (Test-Path -LiteralPath $dest -PathType Leaf)) {
 	Die 'MTP fetch failed - unplug/replug the Kindle, tap its connect prompt, and retry'
 }
 $bytes = (Get-Item -LiteralPath $dest).Length
