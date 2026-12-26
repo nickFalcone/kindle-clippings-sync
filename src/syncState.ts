@@ -1,6 +1,15 @@
 import { SyncState } from './types';
 
 /**
+ * Book keys come straight from the clippings file. On a plain `{}`, assigning
+ * the key "__proto__" sets the prototype instead of a property, so that book's
+ * hashes would be missing from data.json. Without a prototype it is a normal key.
+ */
+function emptyRecord(): SyncState['syncedHashes'] {
+	return Object.create(null) as SyncState['syncedHashes'];
+}
+
+/**
  * Tracks which clipping hashes have already been written to each book's
  * note. This record — not the note content — is the sole source of truth
  * for "already synced": the plugin never re-reads notes to reconcile, so
@@ -27,7 +36,7 @@ export class SyncStateStore {
 			typeof (data as SyncState).syncedHashes === 'object'
 		) {
 			const raw = (data as SyncState).syncedHashes;
-			const syncedHashes: Record<string, string[]> = {};
+			const syncedHashes = emptyRecord();
 			for (const [key, value] of Object.entries(raw ?? {})) {
 				if (Array.isArray(value)) {
 					syncedHashes[key] = value.filter((h) => typeof h === 'string');
@@ -52,7 +61,7 @@ export class SyncStateStore {
 	}
 
 	toJSON(): SyncState {
-		const syncedHashes: Record<string, string[]> = {};
+		const syncedHashes = emptyRecord();
 		for (const [key, set] of this.sets) {
 			syncedHashes[key] = [...set];
 		}
