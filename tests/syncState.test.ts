@@ -24,6 +24,17 @@ describe('SyncStateStore', () => {
 		expect(revived.has('Book B', 'h1')).toBe(false);
 	});
 
+	it('round-trips a book whose first line is "__proto__"', () => {
+		const store = new SyncStateStore();
+		store.add('__proto__', 'h1');
+		store.add('Book A', 'h2');
+		const revived = SyncStateStore.fromData(
+			JSON.parse(JSON.stringify(store.toJSON())),
+		);
+		expect(revived.has('__proto__', 'h1')).toBe(true);
+		expect(revived.has('Book A', 'h2')).toBe(true);
+	});
+
 	it('tolerates missing or malformed persisted data', () => {
 		expect(SyncStateStore.fromData(undefined).has('x', 'y')).toBe(false);
 		expect(SyncStateStore.fromData(null).has('x', 'y')).toBe(false);
